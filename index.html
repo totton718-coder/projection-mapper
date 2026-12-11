@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>우리집 프로젝션 맵핑</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:system-ui,-apple-system,"Malgun Gothic","Apple SD Gothic Neo",sans-serif;color:#e8e8ec}
+  #stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+  canvas{display:block;background:#000;touch-action:none}
+  body.show canvas{cursor:none}
+  #panel{position:fixed;top:12px;right:12px;width:310px;max-height:calc(100% - 24px);overflow:auto;background:rgba(22,22,27,.95);border:1px solid #34343c;border-radius:12px;padding:12px 14px;font-size:13px;box-sizing:border-box;z-index:5}
+  body.show #panel,body.nopanel #panel{display:none}
+  h1{font-size:15px;margin:0 0 8px}
+  h2{font-size:12px;color:#9a9aa6;margin:14px 0 6px;font-weight:600;letter-spacing:.02em}
+  .row{display:flex;align-items:center;gap:8px;margin:5px 0}
+  .row label{flex:0 0 88px;color:#b8b8c2}
+  .row input[type=range]{flex:1}
+  .row input[type=number],.row input[type=text],.row select{flex:1;min-width:0;background:#111116;color:#eee;border:1px solid #3a3a44;border-radius:6px;padding:4px 6px;font:inherit}
+  .row input[type=color]{width:44px;height:26px;border:none;background:none;padding:0}
+  .val{width:34px;text-align:right;color:#9a9aa6;font-variant-numeric:tabular-nums}
+  button{background:#2b2b34;color:#eee;border:1px solid #444450;border-radius:7px;padding:6px 9px;font:inherit;cursor:pointer}
+  button:hover{background:#383844}
+  button.primary{background:#2f6fed;border-color:#2f6fed}
+  button.primary:hover{background:#4580f5}
+  button.danger{color:#ff8b8b}
+  .btns{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+  #list{display:flex;flex-direction:column;gap:3px;margin:6px 0}
+  #list div{padding:5px 8px;border-radius:6px;background:#1b1b21;cursor:pointer;display:flex;justify-content:space-between}
+  #list div.on{background:#1f3b73}
+  #list small{color:#8d8d99}
+  .hint{color:#8d8d99;font-size:12px;line-height:1.55}
+  .hint b{color:#cfcfd8;font-weight:600}
+  #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:rgba(20,20,26,.92);border:1px solid #3a3a44;padding:8px 14px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .3s;pointer-events:none;z-index:9}
+  #rec{position:fixed;left:16px;top:16px;background:rgba(160,20,30,.9);padding:8px 12px;border-radius:8px;font-size:13px;display:none;z-index:9}
+  #shapeBox[hidden]{display:none}
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="cv"></canvas></div>
+
+<div id="panel">
+  <h1>프로젝션 맵핑</h1>
+  <div class="btns">
+    <button class="primary" id="bShow">재생 화면 (Tab)</button>
+    <button id="bFull">전체화면 (F)</button>
+  </div>
+
+  <h2>출력 설정</h2>
+  <div class="row"><label>해상도</label>
+    <select id="res">
+      <option value="1280x720">1280 × 720 (PH55HT 기본)</option>
+      <option value="1920x1080">1920 × 1080 (FHD)</option>
+      <option value="3840x2160">3840 × 2160 (4K)</option>
+    </select></div>
+  <div class="row"><label>반복 길이(초)</label><input type="number" id="loop" min="2" max="120" step="1"></div>
+  <div class="row"><label>전체 밝기</label><input type="range" id="master" min="0" max="1" step="0.01"><span class="val" id="masterV"></span></div>
+  <div class="row"><label>맞춤 격자 (G)</label><input type="checkbox" id="grid"></div>
+
+  <h2>영역</h2>
+  <div class="btns">
+    <button id="bAdd">+ 사각형</button>
+    <button id="bAddTri">+ 삼각형</button>
+    <button id="bDup">복제</button>
+    <button id="bUp">위로</button>
+    <button id="bDown">아래로</button>
+    <button id="bDel" class="danger">삭제</button>
+  </div>
+  <div id="list"></div>
+
+  <div id="shapeBox">
+    <h2>선택한 영역</h2>
+    <div class="row"><label>이름</label><input type="text" id="sName"></div>
+    <div class="row"><label>효과</label>
+      <select id="sEffect">
+        <option value="solid">단색</option>
+        <option value="breathe">숨쉬기 (밝아졌다 어두워짐)</option>
+        <option value="gradient">그라데이션 흐름</option>
+        <option value="rainbow">무지개 흐름</option>
+        <option value="blink">두 색 번갈아</option>
+        <option value="wave">줄무늬 흐름</option>
+        <option value="scan">빛 지나가기</option>
+        <option value="stars">반짝이는 별</option>
+        <option value="outline">테두리 빛</option>
+        <option value="media">사진 / 영상</option>
+      </select></div>
+    <div class="row" id="rowC1"><label>색 1</label><input type="color" id="sC1"></div>
+    <div class="row" id="rowC2"><label>색 2 / 배경</label><input type="color" id="sC2"></div>
+    <div class="row"><label>속도</label><input type="range" id="sSpeed" min="1" max="8" step="1"><span class="val" id="sSpeedV"></span></div>
+    <div class="row"><label>밝기</label><input type="range" id="sOpacity" min="0" max="1" step="0.01"><span class="val" id="sOpacityV"></span></div>
+    <div class="row"><label>가장자리 흐림</label><input type="range" id="sFeather" min="0" max="60" step="1"><span class="val" id="sFeatherV"></span></div>
+    <div class="row" id="rowLine"><label>선 두께</label><input type="range" id="sLine" min="1" max="60" step="1"><span class="val" id="sLineV"></span></div>
+    <div class="row" id="rowMedia"><label>파일</label><input type="file" id="sMedia" accept="image/*,video/*"></div>
+    <div class="hint" id="mediaHint"></div>
+  </div>
+
+  <h2>저장</h2>
+  <div class="btns">
+    <button id="bSave">프로젝트 파일 저장</button>
+    <button id="bLoad">불러오기</button>
+    <input type="file" id="fLoad" accept=".json,application/json" hidden>
+  </div>
+  <div class="hint">브라우저에도 자동 저장돼요. 다른 컴퓨터로 옮길 땐 파일로 저장하세요.</div>
+
+  <h2>영상으로 내보내기</h2>
+  <div class="row"><label>반복 횟수</label><input type="number" id="reps" min="1" max="60" step="1" value="1"></div>
+  <div class="btns"><button class="primary" id="bRec">영상 만들기</button></div>
+  <div class="hint" id="recHint"></div>
+
+  <h2>조작법</h2>
+  <div class="hint">
+    <b>점 드래그</b> 모서리 맞추기 · <b>영역 안 드래그</b> 통째로 이동<br>
+    <b>선 위 더블클릭</b> 점 추가 · <b>점 우클릭 / Delete</b> 점 삭제<br>
+    <b>방향키</b> 1px 미세 이동 · <b>Shift+방향키</b> 10px<br>
+    <b>[ ]</b> 점 차례로 선택 · <b>Tab</b> 편집 ↔ 재생<br>
+    <b>F</b> 전체화면 · <b>H</b> 패널 숨김 · <b>G</b> 격자 · <b>Ctrl+Z</b> 되돌리기
+  </div>
+</div>
+
+<div id="toast"></div>
+<div id="rec"></div>
+
+<script>
+(() => {
+'use strict';
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+const off = document.createElement('canvas');
+const octx = off.getContext('2d');
+const $ = id => document.getElementById(id);
+const STORE = 'projmap.v1';
+const BASE = { w: 1280, h: 720, loop: 10, master: 1, grid: false, shapes: [], sel: -1 };
+
+// ---------- state ----------
+let state = { ...BASE };
+let mode = 'edit';          // 'edit' | 'show'
+let selPt = -1;
+let nextId = 1;
+const mediaEls = new Map(); // shape id -> HTMLImageElement | HTMLVideoElement
+const undoStack = [];
+
+function rectShape(cx, cy, w, h, name) {
+  return { id: nextId++, name, pts: [[cx-w/2,cy-h/2],[cx+w/2,cy-h/2],[cx+w/2,cy+h/2],[cx-w/2,cy+h/2]],
+    effect: 'breathe', c1: '#ff9a3c', c2: '#1a1040', speed: 1, opacity: 1, feather: 0, line: 8,
+    media: null, mediaKind: null, mediaName: '' };
+}
+function defaults() {
+  const a = rectShape(state.w*0.32, state.h*0.5, state.w*0.28, state.h*0.42, '영역 1');
+  const b = rectShape(state.w*0.70, state.h*0.5, state.w*0.24, state.h*0.5, '영역 2');
+  b.effect = 'rainbow';
+  state.shapes = [a, b]; state.sel = 0;
+}
+
+// ---------- persistence ----------
+function serialize() {
+  return JSON.stringify({ ...state, shapes: state.shapes.map(s => ({ ...s, media: s.mediaKind === 'image' ? s.media : null })) });
+}
+let saveTimer = 0;
+function save() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try { localStorage.setItem(STORE, serialize()); }
+    catch (e) {
+      try { localStorage.setItem(STORE, JSON.stringify({ ...state, shapes: state.shapes.map(s => ({ ...s, media: null })) })); toast('사진이 커서 브라우저 자동 저장에서는 빠졌어요. 프로젝트 파일로 저장하세요.'); }
+      catch (e2) {}
+    }
+  }, 300);
+}
+function load(obj) {
+  state = Object.assign({ ...BASE }, obj);
+  mediaEls.forEach(el => { if (el.pause) el.pause(); });
+  mediaEls.clear();
+  nextId = 1 + Math.max(0, ...state.shapes.map(s => s.id || 0));
+  state.shapes.forEach(s => {
+    if (!s.id) s.id = nextId++;
+    if (s.mediaKind === 'image' && s.media) { const im = new Image(); im.src = s.media; mediaEls.set(s.id, im); }
+  });
+  if (state.sel >= state.shapes.length) state.sel = state.shapes.length - 1;
+  selPt = -1;
+  applySize(); syncUI();
+}
+function pushUndo() {
+  undoStack.push(JSON.stringify({ shapes: state.shapes.map(s => ({ ...s, media: null })), sel: state.sel, media: state.shapes.map(s => [s.id, s.media]) }));
+  if (undoStack.length > 60) undoStack.shift();
+}
+function undo() {
+  const raw = undoStack.pop(); if (!raw) return toast('더 되돌릴 게 없어요');
+  const u = JSON.parse(raw); const mm = new Map(u.media);
+  state.shapes = u.shapes.map(s => ({ ...s, media: mm.get(s.id) || null }));
+  state.sel = u.sel; selPt = -1; syncUI(); save();
+}
+
+// ---------- geometry ----------
+function bbox(pts) {
+  let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+  for (const [x,y] of pts) { if(x<x0)x0=x; if(y<y0)y0=y; if(x>x1)x1=x; if(y>y1)y1=y; }
+  return { x:x0, y:y0, w:Math.max(1,x1-x0), h:Math.max(1,y1-y0) };
+}
+function inPoly(x, y, pts) {
+  let c = false;
+  for (let i=0,j=pts.length-1;i<pts.length;j=i++) {
+    const [xi,yi]=pts[i],[xj,yj]=pts[j];
+    if ((yi>y)!==(yj>y) && x < (xj-xi)*(y-yi)/(yj-yi)+xi) c=!c;
+  }
+  return c;
+}
+function segProj(px,py,ax,ay,bx,by){
+  const dx=bx-ax,dy=by-ay,l=dx*dx+dy*dy||1;
+  let t=((px-ax)*dx+(py-ay)*dy)/l; t=Math.max(0,Math.min(1,t));
+  const x=ax+t*dx,y=ay+t*dy; return {x,y,d:Math.hypot(px-x,py-y)};
+}
+function path(g, pts) { g.beginPath(); pts.forEach(([x,y],i)=> i?g.lineTo(x,y):g.moveTo(x,y)); g.closePath(); }
+function rng(seed){ return () => { seed|=0; seed=seed+0x6D2B79F5|0; let t=Math.imul(seed^seed>>>15,1|seed); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
+
+// ---------- effects (all periodic over the loop so exported video loops seamlessly) ----------
+const TAU = Math.PI*2;
+function tiled(g, bb, frac, stops) {
+  const P = Math.max(bb.w, bb.h) * 1.2;
+  for (let k=-1;k<=Math.ceil(bb.w/P)+1;k++){
+    const x0 = bb.x + (k + frac) * P - P;
+    const gr = g.createLinearGradient(x0, 0, x0+P, 0);
+    stops.forEach((c,i)=>gr.addColorStop(i/(stops.length-1), c));
+    g.fillStyle = gr; g.fillRect(x0-0.5, bb.y, P+1, bb.h);
+  }
+}
+function drawEffect(g, s, bb, phase) {
+  const p = phase * s.speed, frac = p - Math.floor(p), a = TAU * p;
+  switch (s.effect) {
+    case 'solid': g.fillStyle = s.c1; g.fillRect(bb.x,bb.y,bb.w,bb.h); break;
+    case 'breathe':
+      g.fillStyle = s.c2; g.fillRect(bb.x,bb.y,bb.w,bb.h);
+      g.globalAlpha = 0.12 + 0.88*(0.5-0.5*Math.cos(a));
+      g.fillStyle = s.c1; g.fillRect(bb.x,bb.y,bb.w,bb.h); g.globalAlpha = 1; break;
+    case 'blink': g.fillStyle = Math.floor(p*2)%2 ? s.c2 : s.c1; g.fillRect(bb.x,bb.y,bb.w,bb.h); break;
+    case 'gradient': tiled(g, bb, frac, [s.c1, s.c2, s.c1]); break;
+    case 'rainbow': tiled(g, bb, frac, [0,60,120,180,240,300,360].map(h=>`hsl(${h},100%,55%)`)); break;
+    case 'wave': {
+      g.fillStyle = s.c2; g.fillRect(bb.x,bb.y,bb.w,bb.h);
+      const S = Math.max(24, bb.h/5);
+      g.fillStyle = s.c1;
+      for (let y = bb.y - S + frac*S; y < bb.y + bb.h; y += S) g.fillRect(bb.x, y, bb.w, S*0.45);
+      break;
+    }
+    case 'scan': {
+      g.fillStyle = s.c2; g.fillRect(bb.x,bb.y,bb.w,bb.h);
+      const bw = Math.max(40, bb.w*0.35), x = bb.x - bw + frac*(bb.w + bw);
+      const gr = g.createLinearGradient(x,0,x+bw,0);
+      gr.addColorStop(0,'rgba(0,0,0,0)'); gr.addColorStop(.5,s.c1); gr.addColorStop(1,'rgba(0,0,0,0)');
+      g.fillStyle = gr; g.fillRect(x, bb.y, bw, bb.h); break;
+    }
+    case 'stars': {
+      g.fillStyle = s.c2; g.fillRect(bb.x,bb.y,bb.w,bb.h);
+      const r = rng(s.id*9973), n = Math.max(12, Math.min(500, Math.round(bb.w*bb.h/2500)));
+      const k = state.w/1280; g.fillStyle = s.c1;
+      for (let i=0;i<n;i++){
+        const x=bb.x+r()*bb.w, y=bb.y+r()*bb.h, sz=(0.7+r()*2)*k, off=r(), m=1+Math.floor(r()*3);
+        g.globalAlpha = 0.15 + 0.85*(0.5+0.5*Math.sin(TAU*(phase*s.speed*m + off)));
+        g.beginPath(); g.arc(x,y,sz,0,TAU); g.fill();
+      }
+      g.globalAlpha = 1; break;
+    }
+    case 'media': {
+      const el = mediaEls.get(s.id);
+      const iw = el && (el.videoWidth || el.naturalWidth), ih = el && (el.videoHeight || el.naturalHeight);
+      if (!iw) { g.fillStyle = '#222'; g.fillRect(bb.x,bb.y,bb.w,bb.h); break; }
+      const sc = Math.max(bb.w/iw, bb.h/ih), dw = iw*sc, dh = ih*sc;
+      g.drawImage(el, bb.x + (bb.w-dw)/2, bb.y + (bb.h-dh)/2, dw, dh); break;
+    }
+  }
+}
+function drawShape(s, phase) {
+  if (s.pts.length < 3) return;
+  const op = s.opacity * state.master;
+  if (op <= 0) return;
+  if (s.effect === 'outline') {
+    ctx.save();
+    ctx.globalAlpha = op * (0.75 + 0.25*Math.cos(TAU*phase*s.speed));
+    path(ctx, s.pts); ctx.lineJoin = 'round';
+    ctx.strokeStyle = s.c1; ctx.lineWidth = s.line;
+    ctx.shadowColor = s.c1; ctx.shadowBlur = s.feather * 1.5;
+    ctx.stroke(); ctx.restore(); return;
+  }
+  const bb = bbox(s.pts), pad = s.feather*2 + 2;
+  const eb = { x: bb.x - pad, y: bb.y - pad, w: bb.w + pad*2, h: bb.h + pad*2 };
+  octx.setTransform(1,0,0,1,0,0);
+  octx.globalCompositeOperation = 'source-over'; octx.filter = 'none';
+  octx.clearRect(0,0,off.width,off.height);
+  drawEffect(octx, s, eb, phase);
+  octx.globalCompositeOperation = 'destination-in';
+  if (s.feather > 0) octx.filter = `blur(${s.feather}px)`;
+  octx.fillStyle = '#fff'; path(octx, s.pts); octx.fill();
+  octx.filter = 'none'; octx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = op; ctx.drawImage(off, 0, 0); ctx.globalAlpha = 1;
+}
+
+// ---------- render loop ----------
+let t0 = performance.now();
+let recording = null;
+function frame(now) {
+  const L = Math.max(1, state.loop) * 1000;
+  const el = now - (recording ? recording.start : t0);
+  const phase = (el % L) / L;
+  ctx.setTransform(1,0,0,1,0,0);
+  ctx.globalAlpha = 1; ctx.fillStyle = '#000'; ctx.fillRect(0,0,cv.width,cv.height);
+  state.shapes.forEach(s => drawShape(s, phase));
+  if (!recording && (mode === 'edit' || state.grid)) drawOverlay();
+  if (recording) {
+    const pct = Math.min(100, el / recording.dur * 100);
+    $('rec').textContent = `● 녹화 중 ${pct.toFixed(0)}% — 이 탭을 그대로 두세요`;
+    if (el >= recording.dur) recording.stop();
+  }
+  requestAnimationFrame(frame);
+}
+function drawOverlay() {
+  const k = state.w / cv.getBoundingClientRect().width; // canvas px per screen px
+  if (state.grid) {
+    ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 1*k;
+    const step = state.w/16;
+    ctx.beginPath();
+    for (let x=step;x<state.w;x+=step){ ctx.moveTo(x,0); ctx.lineTo(x,state.h); }
+    for (let y=step;y<state.h;y+=step){ ctx.moveTo(0,y); ctx.lineTo(state.w,y); }
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,80,80,.8)'; ctx.lineWidth = 2*k;
+    ctx.strokeRect(1,1,state.w-2,state.h-2);
+    ctx.beginPath(); ctx.moveTo(state.w/2,0); ctx.lineTo(state.w/2,state.h); ctx.moveTo(0,state.h/2); ctx.lineTo(state.w,state.h/2); ctx.stroke();
+    ctx.restore();
+  }
+  if (mode !== 'edit') return;
+  state.shapes.forEach((s, i) => {
+    const on = i === state.sel;
+    ctx.save();
+    path(ctx, s.pts);
+    ctx.setLineDash(on ? [] : [8*k, 6*k]);
+    ctx.lineWidth = (on ? 2 : 1.2) * k;
+    ctx.strokeStyle = on ? '#33d6ff' : 'rgba(255,255,255,.7)';
+    ctx.stroke(); ctx.setLineDash([]);
+    if (on) s.pts.forEach(([x,y], j) => {
+      ctx.beginPath(); ctx.arc(x, y, (j===selPt?7:5.5)*k, 0, TAU);
+      ctx.fillStyle = j===selPt ? '#33d6ff' : '#000'; ctx.fill();
+      ctx.lineWidth = 2*k; ctx.strokeStyle = '#33d6ff'; ctx.stroke();
+      if (j===selPt) { // crosshair for precise alignment
+        ctx.beginPath(); ctx.moveTo(x-18*k,y); ctx.lineTo(x+18*k,y); ctx.moveTo(x,y-18*k); ctx.lineTo(x,y+18*k);
+        ctx.lineWidth = 1*k; ctx.stroke();
+      }
+    });
+    const bb = bbox(s.pts);
+    ctx.font = `${13*k}px system-ui,sans-serif`; ctx.fillStyle = on ? '#33d6ff' : 'rgba(255,255,255,.8)';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(s.name, bb.x + bb.w/2, bb.y + bb.h/2);
+    ctx.restore();
+  });
+}
+
+// ---------- sizing ----------
+function applySize() {
+  cv.width = off.width = state.w; cv.height = off.height = state.h;
+  fit();
+}
+function fit() {
+  const sc = Math.min(innerWidth / state.w, innerHeight / state.h);
+  cv.style.width = state.w*sc + 'px'; cv.style.height = state.h*sc + 'px';
+}
+addEventListener('resize', fit);
+
+// ---------- pointer editing ----------
+function toCanvas(e) {
+  const r = cv.getBoundingClientRect();
+  return [ (e.clientX - r.left) * state.w / r.width, (e.clientY - r.top) * state.h / r.height ];
+}
+function hitR() { return 12 * state.w / cv.getBoundingClientRect().width; }
+function hitPoint(x, y) {
+  const r = hitR(), order = state.sel >= 0 ? [state.sel, ...state.shapes.keys()] : [...state.shapes.keys()];
+  for (const i of order) {
+    const pts = state.shapes[i].pts;
+    for (let j=0;j<pts.length;j++) if (Math.hypot(pts[j][0]-x, pts[j][1]-y) <= r) return [i, j];
+  }
+  return null;
+}
+function hitShape(x, y) {
+  for (let i = state.shapes.length-1; i >= 0; i--) if (inPoly(x, y, state.shapes[i].pts)) return i;
+  return -1;
+}
+let drag = null;
+cv.addEventListener('pointerdown', e => {
+  if (mode !== 'edit' || e.button === 2) return;
+  const [x, y] = toCanvas(e);
+  const hp = hitPoint(x, y);
+  if (hp) {
+    pushUndo(); state.sel = hp[0]; selPt = hp[1];
+    drag = { kind: 'pt', ox: x - state.shapes[hp[0]].pts[hp[1]][0], oy: y - state.shapes[hp[0]].pts[hp[1]][1] };
+  } else {
+    const i = hitShape(x, y);
+    if (i >= 0) { pushUndo(); state.sel = i; selPt = -1; drag = { kind: 'shape', lx: x, ly: y }; }
+    else { state.sel = -1; selPt = -1; }
+  }
+  cv.setPointerCapture(e.pointerId);
+  syncUI();
+});
+cv.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const [x, y] = toCanvas(e), s = state.shapes[state.sel];
+  if (!s) return;
+  if (drag.kind === 'pt') {
+    s.pts[selPt] = [clampX(x - drag.ox), clampY(y - drag.oy)];
+  } else {
+    const dx = x - drag.lx, dy = y - drag.ly; drag.lx = x; drag.ly = y;
+    s.pts = s.pts.map(([px,py]) => [px+dx, py+dy]);
+  }
+});
+const clampX = v => Math.max(0, Math.min(state.w, v)), clampY = v => Math.max(0, Math.min(state.h, v));
+cv.addEventListener('pointerup', () => { if (drag) { drag = null; save(); } });
+cv.addEventListener('dblclick', e => {
+  if (mode !== 'edit' || state.sel < 0) return;
+  const [x, y] = toCanvas(e), s = state.shapes[state.sel];
+  let best = null;
+  for (let i=0;i<s.pts.length;i++){
+    const a = s.pts[i], b = s.pts[(i+1)%s.pts.length], pr = segProj(x,y,a[0],a[1],b[0],b[1]);
+    if (!best || pr.d < best.d) best = { ...pr, i };
+  }
+  if (best && best.d <= hitR()*1.6) {
+    pushUndo(); s.pts.splice(best.i+1, 0, [best.x, best.y]); selPt = best.i+1; save(); toast('점을 추가했어요');
+  }
+});
+cv.addEventListener('contextmenu', e => {
+  e.preventDefault();
+  if (mode !== 'edit') return;
+  const [x, y] = toCanvas(e), hp = hitPoint(x, y);
+  if (hp) { state.sel = hp[0]; selPt = hp[1]; deletePoint(); }
+});
+function deletePoint() {
+  const s = state.shapes[state.sel];
+  if (!s || selPt < 0) return;
+  if (s.pts.length <= 3) return toast('점은 최소 3개가 필요해요');
+  pushUndo(); s.pts.splice(selPt, 1); selPt = -1; save(); syncUI();
+}
+
+// ---------- keyboard ----------
+let lastNudge = 0;
+addEventListener('keydown', e => {
+  const tag = (e.target.tagName || '').toLowerCase();
+  if (tag === 'input' && e.target.type !== 'range' && e.target.type !== 'checkbox' || tag === 'select') return;
+  if (recording) return;
+  const k = e.key;
+  if (k === 'Tab') { e.preventDefault(); toggleMode(); return; }
+  if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
+  if (k === 'f' || k === 'F') { toggleFull(); return; }
+  if (k === 'h' || k === 'H') { document.body.classList.toggle('nopanel'); return; }
+  if (k === 'g' || k === 'G') { state.grid = !state.grid; syncUI(); save(); return; }
+  if (mode !== 'edit') return;
+  const s = state.shapes[state.sel]; if (!s) return;
+  if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); deletePoint(); return; }
+  const d = { ArrowLeft:[-1,0], ArrowRight:[1,0], ArrowUp:[0,-1], ArrowDown:[0,1] }[k];
+  if (d) {
+    e.preventDefault();
+    if (performance.now() - lastNudge > 800) pushUndo();
+    lastNudge = performance.now();
+    const step = e.shiftKey ? 10 : 1, dx = d[0]*step, dy = d[1]*step;
+    if (selPt >= 0) s.pts[selPt] = [clampX(s.pts[selPt][0]+dx), clampY(s.pts[selPt][1]+dy)];
+    else s.pts = s.pts.map(([x,y]) => [x+dx, y+dy]);
+    save();
+  }
+  if (k === '[' || k === ']') { // cycle selected point
+    selPt = selPt < 0 ? 0 : (selPt + (k === ']' ? 1 : s.pts.length - 1)) % s.pts.length;
+  }
+});
+function toggleMode() {
+  mode = mode === 'edit' ? 'show' : 'edit';
+  document.body.classList.toggle('show', mode === 'show');
+  toast(mode === 'show' ? '재생 화면 — Tab 키로 편집으로 돌아가요' : '편집 화면');
+}
+function toggleFull() {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else (document.documentElement.requestFullscreen?.() || Promise.reject()).catch(() => toast('이 화면에서는 전체화면이 막혀 있어요. 파일을 내려받아 브라우저로 열어 주세요.'));
+}
+
+// ---------- UI binding ----------
+function syncUI() {
+  $('res').value = `${state.w}x${state.h}`;
+  $('loop').value = state.loop;
+  $('master').value = state.master; $('masterV').textContent = Math.round(state.master*100);
+  $('grid').checked = state.grid;
+  const list = $('list'); list.innerHTML = '';
+  state.shapes.forEach((s, i) => {
+    const d = document.createElement('div');
+    d.className = i === state.sel ? 'on' : '';
+    d.innerHTML = `<span></span><small></small>`;
+    d.firstChild.textContent = s.name;
+    d.lastChild.textContent = $('sEffect').querySelector(`option[value="${s.effect}"]`).textContent.split(' (')[0];
+    d.onclick = () => { state.sel = i; selPt = -1; syncUI(); };
+    list.appendChild(d);
+  });
+  const s = state.shapes[state.sel];
+  $('shapeBox').hidden = !s;
+  if (!s) return;
+  if (document.activeElement !== $('sName')) $('sName').value = s.name;
+  $('sEffect').value = s.effect;
+  $('sC1').value = s.c1; $('sC2').value = s.c2;
+  $('sSpeed').value = s.speed; $('sSpeedV').textContent = s.speed + '×';
+  $('sOpacity').value = s.opacity; $('sOpacityV').textContent = Math.round(s.opacity*100);
+  $('sFeather').value = s.feather; $('sFeatherV').textContent = s.feather;
+  $('sLine').value = s.line; $('sLineV').textContent = s.line;
+  const ef = s.effect;
+  $('rowC1').style.display = ['rainbow','media'].includes(ef) ? 'none' : '';
+  $('rowC2').style.display = ['solid','rainbow','media','outline'].includes(ef) ? 'none' : '';
+  $('rowLine').style.display = ef === 'outline' ? '' : 'none';
+  $('rowMedia').style.display = ef === 'media' ? '' : 'none';
+  $('mediaHint').textContent = ef !== 'media' ? '' :
+    s.mediaKind === 'video' && !mediaEls.get(s.id) ? `영상 "${s.mediaName}"을(를) 다시 선택해 주세요 (영상은 파일에 저장되지 않아요).` :
+    s.mediaName ? `현재: ${s.mediaName}` : '사진이나 영상을 고르면 영역에 꽉 차게 들어가요.';
+}
+const sel = () => state.shapes[state.sel];
+function bindShape(id, key, conv = v => v) {
+  const el = $(id);
+  el.addEventListener('focus', () => pushUndo());
+  el.addEventListener('input', () => { const s = sel(); if (!s) return; s[key] = conv(el.value); syncUI(); save(); });
+}
+bindShape('sName', 'name');
+bindShape('sC1', 'c1'); bindShape('sC2', 'c2');
+bindShape('sSpeed', 'speed', Number); bindShape('sOpacity', 'opacity', Number);
+bindShape('sFeather', 'feather', Number); bindShape('sLine', 'line', Number);
+$('sEffect').addEventListener('change', e => { const s = sel(); if (!s) return; pushUndo(); s.effect = e.target.value; syncUI(); save(); });
+$('sMedia').addEventListener('change', e => {
+  const f = e.target.files[0], s = sel(); if (!f || !s) return;
+  const old = mediaEls.get(s.id); if (old && old.pause) old.pause();
+  if (f.type.startsWith('video/')) {
+    const v = document.createElement('video');
+    v.src = URL.createObjectURL(f); v.loop = true; v.muted = true; v.playsInline = true; v.play();
+    mediaEls.set(s.id, v); s.media = null; s.mediaKind = 'video'; s.mediaName = f.name;
+    syncUI(); save();
+  } else {
+    const fr = new FileReader();
+    fr.onload = () => { const im = new Image(); im.src = fr.result; mediaEls.set(s.id, im); s.media = fr.result; s.mediaKind = 'image'; s.mediaName = f.name; syncUI(); save(); };
+    fr.readAsDataURL(f);
+  }
+  e.target.value = '';
+});
+
+$('res').addEventListener('change', e => {
+  const [w, h] = e.target.value.split('x').map(Number), kx = w/state.w, ky = h/state.h;
+  pushUndo();
+  state.shapes.forEach(s => { s.pts = s.pts.map(([x,y]) => [x*kx, y*ky]); s.line = Math.max(1, Math.round(s.line*kx)); });
+  state.w = w; state.h = h; applySize(); syncUI(); save();
+});
+$('loop').addEventListener('change', e => { state.loop = Math.max(2, Math.min(120, Math.round(+e.target.value || 10))); syncUI(); save(); });
+$('master').addEventListener('input', e => { state.master = +e.target.value; $('masterV').textContent = Math.round(state.master*100); save(); });
+$('grid').addEventListener('change', e => { state.grid = e.target.checked; save(); });
+
+function addShape(tri) {
+  pushUndo();
+  const s = rectShape(state.w/2, state.h/2, state.w*0.25, state.h*0.3, `영역 ${state.shapes.length+1}`);
+  if (tri) s.pts = [[state.w/2, state.h*0.32],[state.w*0.62, state.h*0.66],[state.w*0.38, state.h*0.66]];
+  s.effect = 'solid'; s.c1 = '#ffffff';
+  state.shapes.push(s); state.sel = state.shapes.length-1; selPt = -1; syncUI(); save();
+}
+$('bAdd').onclick = () => addShape(false);
+$('bAddTri').onclick = () => addShape(true);
+$('bDup').onclick = () => {
+  const s = sel(); if (!s) return; pushUndo();
+  const c = { ...s, id: nextId++, name: s.name + ' 복사', pts: s.pts.map(([x,y]) => [x+30, y+30]) };
+  const el = mediaEls.get(s.id); if (el) mediaEls.set(c.id, el);
+  state.shapes.push(c); state.sel = state.shapes.length-1; syncUI(); save();
+};
+$('bDel').onclick = () => {
+  const s = sel(); if (!s) return; pushUndo();
+  state.shapes.splice(state.sel, 1); state.sel = Math.min(state.sel, state.shapes.length-1); selPt = -1; syncUI(); save();
+};
+function move(d) {
+  const i = state.sel, j = i + d; if (i < 0 || j < 0 || j >= state.shapes.length) return;
+  pushUndo(); [state.shapes[i], state.shapes[j]] = [state.shapes[j], state.shapes[i]]; state.sel = j; syncUI(); save();
+}
+$('bUp').onclick = () => move(1);   // drawn later = on top
+$('bDown').onclick = () => move(-1);
+$('bShow').onclick = toggleMode;
+$('bFull').onclick = toggleFull;
+
+$('bSave').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([serialize()], { type: 'application/json' }));
+  a.download = `맵핑-${new Date().toISOString().slice(0,10)}.json`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+};
+$('bLoad').onclick = () => $('fLoad').click();
+$('fLoad').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return;
+  f.text().then(t => { pushUndo(); load(JSON.parse(t)); save(); toast('불러왔어요'); }).catch(() => toast('파일을 읽지 못했어요'));
+  e.target.value = '';
+});
+
+// ---------- video export ----------
+const MIMES = ['video/mp4;codecs=avc1.640028','video/mp4;codecs=avc1.42E01E','video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
+const recMime = window.MediaRecorder ? MIMES.find(m => MediaRecorder.isTypeSupported(m)) : null;
+$('recHint').textContent = !recMime ? '이 브라우저는 영상 녹화를 지원하지 않아요. 크롬이나 엣지에서 열어 주세요.'
+  : recMime.includes('mp4') ? '실제 시간만큼 걸려요 (반복 길이 × 반복 횟수). 끝나면 MP4 파일이 내려받아져요. USB 반복 재생이나 크롬캐스트로 틀면 돼요.'
+  : '이 브라우저는 WebM으로만 저장돼요. 최신 크롬이면 MP4로 저장돼요.';
+$('bRec').onclick = () => {
+  if (!recMime || recording) return;
+  const reps = Math.max(1, Math.min(60, Math.round(+$('reps').value || 1)));
+  const dur = state.loop * reps * 1000;
+  const stream = cv.captureStream(30);
+  const bps = state.w >= 3840 ? 40e6 : state.w >= 1920 ? 16e6 : 10e6;
+  const rec = new MediaRecorder(stream, { mimeType: recMime, videoBitsPerSecond: bps });
+  const chunks = [];
+  rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+  rec.onstop = () => {
+    stream.getTracks().forEach(t => t.stop());
+    const ext = recMime.includes('mp4') ? 'mp4' : 'webm';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(chunks, { type: recMime.split(';')[0] }));
+    a.download = `맵핑-${state.w}x${state.h}-${state.loop*reps}초.${ext}`; a.click();
+    $('rec').style.display = 'none'; document.body.classList.remove('show'); mode = 'edit';
+    toast('영상 파일을 저장했어요');
+  };
+  // restart any videos so they start in sync with the recording
+  mediaEls.forEach(el => { if (el.play) { el.currentTime = 0; el.play(); } });
+  mode = 'show'; document.body.classList.add('show');
+  $('rec').style.display = 'block';
+  rec.start(1000);
+  recording = { start: performance.now(), dur, stop: () => { recording = null; t0 = performance.now(); rec.stop(); } };
+};
+
+// ---------- misc ----------
+let toastT = 0;
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.style.opacity = 1;
+  clearTimeout(toastT); toastT = setTimeout(() => t.style.opacity = 0, 2200);
+}
+
+// ---------- boot ----------
+let saved = null;
+try { saved = JSON.parse(localStorage.getItem(STORE)); } catch (e) {}
+if (saved && saved.shapes) load(saved); else { applySize(); defaults(); syncUI(); }
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
