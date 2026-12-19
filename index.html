@@ -40,7 +40,7 @@
 <div id="stage"><canvas id="cv"></canvas></div>
 
 <div id="panel">
-  <h1>프로젝션 맵핑 <small style="color:#8d8d99;font-weight:400">v1219-6</small></h1>
+  <h1>프로젝션 맵핑 <small style="color:#8d8d99;font-weight:400">v1219-7</small></h1>
   <div class="btns">
     <button class="primary" id="bShow">재생 화면 (Tab)</button>
     <button id="bFull">전체화면 (F)</button>
@@ -70,6 +70,7 @@
       <option value="alt">번갈아 숨쉬기</option>
     </select></div>
   <div class="btns"><button class="primary" id="bTheme">테마 적용</button></div>
+  <div class="hint" id="themeMsg" style="color:#ffd36b"></div>
   <div class="hint">맞춰 둔 영역 모양은 그대로 두고 색과 효과만 바꿔요. 트리는 가랜드·오너먼트·눈·꼭대기 별까지 한 번에 달아요.</div>
 
   <h2>영역</h2>
@@ -900,17 +901,31 @@ function toTriangle(pts) {
   }
   return q.length === 3 ? q : null;
 }
+function rebuildFaces(list) {
+  // use the tree's outline: top-most, left-most, right-most and bottom-most points
+  const all = list.flatMap(s => s.pts);
+  const by = (f) => all.reduce((a, b) => f(b, a) ? b : a);
+  const apex = by((b, a) => b[1] < a[1]), bottom = by((b, a) => b[1] > a[1]);
+  const left = by((b, a) => b[0] < a[0]), right = by((b, a) => b[0] > a[0]);
+  if (!(left[0] < apex[0] && apex[0] < right[0] && left[0] < bottom[0] && bottom[0] < right[0])) return false;
+  list[0].pts = [apex.slice(), left.slice(), bottom.slice()];
+  list[1].pts = [apex.slice(), right.slice(), bottom.slice()];
+  return true;
+}
 function flatFaces(list) {
   if (list.length !== 2) return null;
-  const tris = list.map(s => s.pts.length === 3 ? s.pts : toTriangle(s.pts));
-  if (tris.some(t => !t)) return null;
+  let tris = list.map(s => s.pts.length === 3 ? s.pts : toTriangle(s.pts));
+  if (tris.some(t => !t)) { if (!rebuildFaces(list)) return null; tris = list.map(s => s.pts); }
   list.forEach((s, i) => { s.pts = tris[i]; });
   const [A, B] = list, used = [];
   const pairs = [];
   for (let i=0;i<3;i++) for (let j=0;j<3;j++) pairs.push([Math.hypot(A.pts[i][0]-B.pts[j][0], A.pts[i][1]-B.pts[j][1]), i, j]);
   pairs.sort((a,b) => a[0]-b[0]);
   for (const [d,i,j] of pairs) { if (used.some(u => u[0]===i || u[1]===j)) continue; used.push([i,j]); if (used.length === 2) break; }
-  if (used.length < 2 || used[1] && pairs.find(p => p[1]===used[1][0] && p[2]===used[1][1])[0] > state.w*0.08) return null;
+  if (used.length < 2 || used[1] && pairs.find(p => p[1]===used[1][0] && p[2]===used[1][1])[0] > state.w*0.08) {
+    if (list._rebuilt || !rebuildFaces(list)) return null;
+    list._rebuilt = true; return flatFaces(list);
+  }
   let [[ai1,bj1],[ai2,bj2]] = used;
   if (A.pts[ai1][1] > A.pts[ai2][1]) { [ai1,ai2] = [ai2,ai1]; [bj1,bj2] = [bj2,bj1]; }   // 1 = apex, 2 = bottom
   const ao = 3 - ai1 - ai2, bo = 3 - bj1 - bj2;
@@ -958,8 +973,10 @@ $('bTheme').onclick = () => {
       Object.assign(st, { tag:'star', pts: flatStar(faces), effect:'breathe', c1:'#ffe08a', c2:'#a66b00', speed:2, feather:3 });
       state.shapes.push(st);
       state.sel = -1; selPt = -1; syncUI(); save();
-      return toast('테마를 적용했어요');
+      $('themeMsg').textContent = '평면 보정 적용됨 (트리 왼쪽·오른쪽 면)';
+      return toast('테마를 적용했어요 (평면 보정)');
     }
+    $('themeMsg').textContent = '평면 보정 안 됨 — 영역 점: ' + state.shapes.filter(s => !s.tag).map(s => s.pts.length).join(', ');
     toast('평면 보정 안 됨: 트리 영역이 모서리에서 만나는 삼각형 2개가 아니에요 (' + state.shapes.filter(s => s.tag !== 'snow').map(s => s.pts.length + '점').join(', ') + ')');
     // trunk: the lowest part of the tree becomes a brown trunk instead of green
     let low = top; state.shapes.forEach(s => s.pts.forEach(p => { if (p[1] > low[1]) low = p; }));
