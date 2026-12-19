@@ -875,8 +875,36 @@ function starPts(cx, cy, r) {
   return pts;
 }
 // two triangles sharing an edge (apex + bottom on the corner line) -> flat-tree mapping
+// shapes dragged into triangles often keep 4+ points: merge points that sit on top of each other
+// or on a straight edge, so they become true triangles
+function toTriangle(pts) {
+  let q = pts.map(p => [p[0], p[1]]);
+  const tol = state.w * 0.02;
+  for (let changed = true; changed && q.length > 3; ) {
+    changed = false;
+    for (let i = 0; i < q.length; i++) {
+      const a = q[i], b = q[(i+1) % q.length];
+      if (Math.hypot(a[0]-b[0], a[1]-b[1]) < tol) { q.splice((i+1) % q.length, 1); changed = true; break; }
+    }
+  }
+  const area = (a,b,c) => Math.abs((b[0]-a[0])*(c[1]-a[1]) - (c[0]-a[0])*(b[1]-a[1])) / 2;
+  const total = () => { let t = 0; for (let i = 1; i < q.length-1; i++) t += area(q[0], q[i], q[i+1]); return t; };
+  while (q.length > 3) {
+    let best = -1, bestA = Infinity;
+    for (let i = 0; i < q.length; i++) {
+      const A = area(q[(i-1+q.length) % q.length], q[i], q[(i+1) % q.length]);
+      if (A < bestA) { bestA = A; best = i; }
+    }
+    if (bestA > total() * 0.04) return null;      // a real corner: not a triangle
+    q.splice(best, 1);
+  }
+  return q.length === 3 ? q : null;
+}
 function flatFaces(list) {
-  if (list.length !== 2 || list.some(s => s.pts.length !== 3)) return null;
+  if (list.length !== 2) return null;
+  const tris = list.map(s => s.pts.length === 3 ? s.pts : toTriangle(s.pts));
+  if (tris.some(t => !t)) return null;
+  list.forEach((s, i) => { s.pts = tris[i]; });
   const [A, B] = list, used = [];
   const pairs = [];
   for (let i=0;i<3;i++) for (let j=0;j<3;j++) pairs.push([Math.hypot(A.pts[i][0]-B.pts[j][0], A.pts[i][1]-B.pts[j][1]), i, j]);
