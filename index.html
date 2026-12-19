@@ -40,7 +40,7 @@
 <div id="stage"><canvas id="cv"></canvas></div>
 
 <div id="panel">
-  <h1>프로젝션 맵핑 <small style="color:#8d8d99;font-weight:400">v1219-13</small></h1>
+  <h1>프로젝션 맵핑 <small style="color:#8d8d99;font-weight:400">v1219-14</small></h1>
   <div class="btns">
     <button class="primary" id="bShow">재생 화면 (Tab)</button>
     <button id="bFull">전체화면 (F)</button>
@@ -126,8 +126,9 @@
   <div class="row"><label>박자 사진</label><input type="file" id="beatImg" accept="image/*"></div>
   <div class="row"><label>사진 투명도</label><input type="range" id="beatAlpha" min="0.1" max="1" step="0.05"><span class="val" id="beatAlphaV"></span></div>
   <div class="row"><label>사진 크기</label><input type="range" id="beatSize" min="0.2" max="1.2" step="0.05"><span class="val" id="beatSizeV"></span></div>
+  <div class="row"><label>사진 간격(초)</label><input type="number" id="beatGap" min="0" max="60" step="1"></div>
   <div class="btns"><button id="beatImgClear">사진 빼기</button></div>
-  <div class="hint">사진을 넣으면 박자마다 빛 동그라미 대신 사진이 가운데서 커졌다가 사라져요. 사진은 이 브라우저에만 저장돼요.</div>
+  <div class="hint">사진을 넣으면 박자에 맞춰 사진이 가운데서 커졌다가 사라져요. 사진은 정한 간격마다 한 번만 나오고, 그 사이 박자는 빛 동그라미로 퍼져요. 사진은 이 브라우저에만 저장돼요.</div>
   <div class="hint">켜면 마이크 사용을 허용할지 물어봐요. 소리가 커지면 전구가 밝아지고, 쿵 하는 박자마다 빛이 번쩍이며 퍼져요. 반응이 약하면 민감도를 올리세요.</div>
 
   <h2>저장</h2>
@@ -165,7 +166,7 @@ const off = document.createElement('canvas');
 const octx = off.getContext('2d');
 const $ = id => document.getElementById(id);
 const STORE = 'projmap.v1';
-const BASE = { w: 1280, h: 720, loop: 10, master: 1, grid: false, dayCycle: false, dayMin: 20, sens: 1, partyColor: true, beatImg: null, beatAlpha: 0.7, beatSize: 0.6, scene: { bg: 'circle', y: 0.06, s: 0.8 }, shapes: [], sel: -1 };
+const BASE = { w: 1280, h: 720, loop: 10, master: 1, grid: false, dayCycle: false, dayMin: 20, sens: 1, partyColor: true, beatImg: null, beatAlpha: 0.7, beatSize: 0.6, beatGap: 5, scene: { bg: 'circle', y: 0.06, s: 0.8 }, shapes: [], sel: -1 };
 let fastSky = false, sky = null;
 
 // ---------- state ----------
@@ -544,7 +545,7 @@ function drawLightScene(g, s, phase, o, R, cyB) {
   g.fillStyle = gr; g.beginPath(); g.arc(cx, cyB, R, 0, TAU); g.fill();
   g.globalAlpha = 1;
   // beat ripples: rings of light spreading out from the tree
-  if (!beatImgEl) A.ripples.forEach((t0, ri) => {
+  A.ripples.forEach((t0, ri) => {
     const a = (tNow - t0) / 1400; if (a < 0 || a >= 1) return;
     g.strokeStyle = party ? hexA(HUES[(A.beats - ri + 12*99) % 12], (1-a)*0.55) : `rgba(255,225,170,${(1-a)*0.5})`;
     g.lineWidth = (2 + 4*(1-a))*k; g.beginPath(); g.arc(cx, cyB, th*0.25 + a*R*0.8, 0, TAU); g.stroke();
@@ -606,7 +607,7 @@ function drawLightScene(g, s, phase, o, R, cyB) {
     g.beginPath(); g.arc(x, y, 1.6*k, 0, TAU); g.fill();
   });
   g.globalCompositeOperation = 'source-over';
-  if (beatImgEl) A.ripples.forEach((t0) => {        // photo grows from the centre and fades out on each beat
+  if (beatImgEl) A.pops.forEach((t0) => {        // photo grows from the centre and fades out on each beat
     const a = (tNow - t0) / 1400; if (a < 0 || a >= 1) return;
     const e = 1 - (1 - a)*(1 - a), sc = 0.35 + 0.85*e;
     const fade = a < 0.15 ? a/0.15 : (1 - a)/0.85;
@@ -774,7 +775,7 @@ function skyAt(now) {
 }
 
 // ---------- party mode: listen through the microphone and react to loudness and beats ----------
-const audio = { on:false, level:0, beat:0, bassAvg:0, beats:0, lastBeat:0, ripples:[], an:null, td:null, fd:null, ctx:null, stream:null };
+const audio = { on:false, level:0, beat:0, bassAvg:0, beats:0, lastBeat:0, ripples:[], pops:[], lastPop:-1e9, an:null, td:null, fd:null, ctx:null, stream:null };
 window.__pmAudio = audio;
 let beatImgEl = null;
 function setBeatImg(url) {
@@ -807,9 +808,12 @@ function updateAudio(now) {
   let bass = 0; for (let i = 1; i <= 8; i++) bass += audio.fd[i]; bass = bass / 8 / 255 * Math.min(2, sens);
   if (bass > audio.bassAvg * 1.3 + 0.04 && now - audio.lastBeat > 260) {
     audio.beat = 1; audio.beats++; audio.lastBeat = now; audio.ripples.push(now);
+    const gap = (state.beatGap ?? 5) * 1000;          // the photo shows at most once per gap; other beats are light rings
+    if (beatImgEl && now - audio.lastPop >= gap) { audio.pops.push(now); audio.lastPop = now; }
   } else audio.beat *= 0.88;
   audio.bassAvg = audio.bassAvg * 0.94 + bass * 0.06;
   audio.ripples = audio.ripples.filter(t => now - t < 1400);
+  audio.pops = audio.pops.filter(t => now - t < 1400);
   const mb = $('meterBar'); if (mb) mb.style.width = Math.round(audio.level * 100) + '%';
 }
 function hslHex(h, s2, l) {
@@ -1020,7 +1024,8 @@ function syncUI() {
   $('master').value = state.master; $('masterV').textContent = Math.round(state.master*100);
   $('grid').checked = state.grid;
   { const o = sceneOpts(); $('treeStyle').value = o.style; $('bgShape').value = o.bg; $('treeY').value = o.y; $('treeYV').textContent = Math.round(o.y*100); $('treeS').value = o.s; $('treeSV').textContent = Math.round(o.s*100); }
-  $('beatAlpha').value = state.beatAlpha || 0.5; $('beatAlphaV').textContent = Math.round((state.beatAlpha || 0.7)*100); $('beatSize').value = state.beatSize || 0.6; $('beatSizeV').textContent = Math.round((state.beatSize || 0.6)*100);
+  $('beatGap').value = state.beatGap ?? 5;
+  $('beatAlpha').value = state.beatAlpha || 0.7; $('beatAlphaV').textContent = Math.round((state.beatAlpha || 0.7)*100); $('beatSize').value = state.beatSize || 0.6; $('beatSizeV').textContent = Math.round((state.beatSize || 0.6)*100);
   $('party').checked = audio.on; $('sens').value = state.sens || 1; $('sensV').textContent = (state.sens || 1).toFixed(1); $('partyColor').checked = state.partyColor !== false;
   $('dayCycle').checked = !!state.dayCycle; $('dayMin').value = state.dayMin || 20; $('fastSky').checked = fastSky;
   const list = $('list'); list.innerHTML = '';
@@ -1114,6 +1119,7 @@ $('beatImg').addEventListener('change', e => {
 });
 $('beatAlpha').addEventListener('input', e => { state.beatAlpha = +e.target.value; $('beatAlphaV').textContent = Math.round(state.beatAlpha*100); save(); });
 $('beatSize').addEventListener('input', e => { state.beatSize = +e.target.value; $('beatSizeV').textContent = Math.round(state.beatSize*100); save(); });
+$('beatGap').addEventListener('change', e => { state.beatGap = Math.max(0, Math.min(60, Math.round(+e.target.value))); syncUI(); save(); });
 $('beatImgClear').onclick = () => { state.beatImg = null; setBeatImg(null); save(); toast('박자 사진을 뺐어요'); };
 $('treeY').addEventListener('input', e => setScene('y', +e.target.value));
 $('treeS').addEventListener('input', e => setScene('s', +e.target.value));
