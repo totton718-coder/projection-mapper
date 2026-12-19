@@ -424,6 +424,49 @@ function drawFlatTree(s, phase) {
   tg.addColorStop(0,'#c08850'); tg.addColorStop(1,'#8a5a2b');
   g.fillStyle = tg; g.fillRect(FW/2 - tw/2, cutY, tw, FH - cutY);
 }
+// flat background (sky + snow), wider than the tree: tree-flat x from -0.6*FW to 1.6*FW, y from -0.1*FH to FH
+const BOX = -0.6*FW, BOY = -0.1*FH, BW = 2.2*FW, BH = 1.1*FH;
+const bgc = document.createElement('canvas'); bgc.width = BW; bgc.height = BH;
+const bctx = bgc.getContext('2d');
+function drawFlatSky(s, phase) {
+  const g = bctx, k = FW/600;
+  g.setTransform(1,0,0,1,0,0); g.clearRect(0,0,BW,BH);
+  if (sky) {
+    const sg = g.createLinearGradient(0,0,0,BH); sg.addColorStop(0, sky.top); sg.addColorStop(1, sky.bot);
+    g.fillStyle = sg; g.fillRect(0,0,BW,BH);
+    const n = Math.max(0, (sky.night - 0.3)/0.7);
+    if (n > 0) {
+      const rs = rng(777); g.fillStyle = '#ffffff';
+      for (let i = 0; i < 160; i++) {
+        const x = rs()*BW, y = rs()*BH*0.75, sz = (0.8 + rs()*1.6)*k, off = rs();
+        g.globalAlpha = n*(0.35 + 0.65*(0.5 + 0.5*Math.sin(TAU*(phase*3 + off))));
+        g.beginPath(); g.arc(x, y, sz, 0, TAU); g.fill();
+      }
+      g.globalAlpha = n; g.shadowColor = '#fff3c4'; g.shadowBlur = 40*k;
+      g.fillStyle = '#fff7da'; g.beginPath(); g.arc(BW*0.16, BH*0.16, 34*k, 0, TAU); g.fill();
+      g.shadowBlur = 0; g.globalAlpha = 1;
+    }
+  }
+  const r = rng(s.id*104729 + 11); g.fillStyle = s.c1;
+  for (let i = 0; i < 320; i++) {
+    const x0 = r()*BW, y0 = r(), sz = (1.4 + r()*3.2)*k, m = 1 + Math.floor(r()*2), off = r(), amp = (8 + r()*18)*k;
+    const fy = (y0 + phase*s.speed*m) % 1, x = x0 + amp*Math.sin(TAU*(phase*s.speed*m*2 + off));
+    g.globalAlpha = 0.45 + 0.55*(sz/(4.6*k));
+    g.beginPath(); g.arc(x, fy*BH, sz, 0, TAU); g.fill();
+  }
+  g.globalAlpha = 1;
+}
+function treeFaces() {
+  const L = state.shapes.find(x => x.flatTri && x.pts.length === 3 && x.flatTri.some(p => p && p[0] === 0));
+  const R = state.shapes.find(x => x.flatTri && x.pts.length === 3 && x.flatTri.some(p => p && p[0] === 1));
+  return L && R ? { L, R } : null;
+}
+function applyM(m, x, y) { return [m[0]*x + m[2]*y + m[4], m[1]*x + m[3]*y + m[5]]; }
+function bgPolys(mL, mR) {
+  const yT = BOY, yB = BOY + BH, xL = BOX, xC = FW/2, xR = BOX + BW;
+  return { L: [[xL,yT],[xC,yT],[xC,yB],[xL,yB]].map(([x,y]) => applyM(mL,x,y)),
+           R: [[xC,yT],[xR,yT],[xR,yB],[xC,yB]].map(([x,y]) => applyM(mR,x,y)) };
+}
 // affine transform that maps 3 source points onto 3 destination points
 function affine3(src, dst) {
   const [[x1,y1],[x2,y2],[x3,y3]] = src, [[X1,Y1],[X2,Y2],[X3,Y3]] = dst;
@@ -449,6 +492,24 @@ function drawShape(s, phase) {
     ctx.strokeStyle = s.c1; ctx.lineWidth = s.line;
     ctx.shadowColor = s.c1; ctx.shadowBlur = s.feather * 1.5;
     ctx.stroke(); ctx.restore(); return;
+  }
+  if (s.effect === 'snow' && s.flatBg) {
+    const f = treeFaces(), mL = f && faceAffine(f.L), mR = f && faceAffine(f.R);
+    if (mL && mR) {
+      drawFlatSky(s, phase);
+      const polys = bgPolys(mL, mR);
+      octx.setTransform(1,0,0,1,0,0); octx.globalCompositeOperation = 'source-over'; octx.filter = 'none';
+      octx.clearRect(0,0,off.width,off.height);
+      for (const [side, m] of [['L', mL], ['R', mR]]) {
+        octx.save(); octx.setTransform(1,0,0,1,0,0);
+        path(octx, polys[side]); octx.clip();
+        octx.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]); octx.translate(BOX, BOY);
+        octx.drawImage(bgc, 0, 0);
+        octx.restore();
+      }
+      ctx.globalAlpha = op; ctx.drawImage(off, 0, 0); ctx.globalAlpha = 1;
+      return;
+    }
   }
   if (s.effect === 'xmastree' && s.flatTri && s.pts.length === 3) {
     const m = faceAffine(s);
@@ -861,6 +922,9 @@ $('bTheme').onclick = () => {
     state.dayCycle = true;
     if (faces) {
       // decorations are drawn upright and warped onto each face, so they look flat on the wall
+      const mL = faceAffine(faces.L), mR = faceAffine(faces.R), polys = bgPolys(mL, mR);
+      sn.flatBg = true;
+      sn.pts = [polys.L[0], polys.L[1], polys.R[1], polys.R[2], polys.L[2], polys.L[3]];
       state.shapes.unshift(sn);
       const st = rectShape(0, 0, 1, 1, '트리 별');
       Object.assign(st, { tag:'star', pts: flatStar(faces), effect:'breathe', c1:'#ffe08a', c2:'#a66b00', speed:2, feather:3 });
