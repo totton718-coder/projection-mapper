@@ -57,6 +57,18 @@
   <div class="row"><label>전체 밝기</label><input type="range" id="master" min="0" max="1" step="0.01"><span class="val" id="masterV"></span></div>
   <div class="row"><label>맞춤 격자 (G)</label><input type="checkbox" id="grid"></div>
 
+  <h2>테마 (한 번에 꾸미기)</h2>
+  <div class="row"><label>테마</label>
+    <select id="theme">
+      <option value="tree">크리스마스 트리</option>
+      <option value="prism">프리즘</option>
+      <option value="sunset">노을 피라미드</option>
+      <option value="aurora">오로라</option>
+      <option value="alt">번갈아 숨쉬기</option>
+    </select></div>
+  <div class="btns"><button class="primary" id="bTheme">테마 적용</button></div>
+  <div class="hint">맞춰 둔 영역 모양은 그대로 두고 색과 효과만 바꿔요. 트리는 꼭대기에 별도 달아요.</div>
+
   <h2>영역</h2>
   <div class="btns">
     <button id="bAdd">+ 사각형</button>
@@ -585,6 +597,41 @@ $('fLoad').addEventListener('change', e => {
   f.text().then(t => { pushUndo(); load(JSON.parse(t)); save(); toast('불러왔어요'); }).catch(() => toast('파일을 읽지 못했어요'));
   e.target.value = '';
 });
+
+// ---------- themes: restyle existing shapes, keep their geometry ----------
+const THEMES = {
+  tree:   i => ({ effect:'stars', c1:'#ffd36b', c2:'#17803d', speed:1, opacity: i%2 ? 0.7 : 1, feather:0 }),
+  prism:  i => i%2 ? { effect:'rainbow', speed:1, opacity:1, feather:0 } : { effect:'scan', c1:'#ffffff', c2:'#101018', speed:1, opacity:1, feather:0 },
+  sunset: i => ({ effect:'gradient', c1:'#ff8a3d', c2:'#6a2bd9', speed:1, opacity: i%2 ? 0.6 : 1, feather:0 }),
+  aurora: i => ({ effect:'gradient', c1:'#2bf5a0', c2:'#6a4dff', speed:1, opacity:1, feather:20 }),
+  alt:    i => ({ effect:'breathe', c1: i%2 ? '#22c55e' : '#ef4444', c2:'#000000', speed: i%2 ? 2 : 1, opacity:1, feather:0 }),
+};
+function starPts(cx, cy, r) {
+  const pts = [];
+  for (let k = 0; k < 10; k++) {
+    const a = -Math.PI/2 + k*Math.PI/5, rr = k%2 ? r*0.45 : r;
+    pts.push([cx + rr*Math.cos(a), cy + rr*Math.sin(a)]);
+  }
+  return pts;
+}
+$('bTheme').onclick = () => {
+  const key = $('theme').value, fn = THEMES[key];
+  if (!fn) return;
+  pushUndo();
+  state.shapes = state.shapes.filter(s => s.tag !== 'star');
+  if (!state.shapes.length) return toast('먼저 영역을 만들어 주세요');
+  state.shapes.forEach((s, i) => Object.assign(s, fn(i)));
+  if (key === 'tree') {
+    let top = null;
+    state.shapes.forEach(s => s.pts.forEach(p => { if (!top || p[1] < top[1]) top = p; }));
+    const r = state.w * 0.03;
+    const st = rectShape(0, 0, 1, 1, '트리 별');
+    Object.assign(st, { tag:'star', pts: starPts(top[0], top[1] + r*1.1, r), effect:'breathe', c1:'#ffe08a', c2:'#a66b00', speed:2, feather:3 });
+    state.shapes.push(st);
+  }
+  state.sel = -1; selPt = -1; syncUI(); save();
+  toast('테마를 적용했어요');
+};
 
 // ---------- video export ----------
 const MIMES = ['video/mp4;codecs=avc1.640028','video/mp4;codecs=avc1.42E01E','video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
