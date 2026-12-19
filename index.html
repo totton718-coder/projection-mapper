@@ -40,7 +40,7 @@
 <div id="stage"><canvas id="cv"></canvas></div>
 
 <div id="panel">
-  <h1>프로젝션 맵핑</h1>
+  <h1>프로젝션 맵핑 <small style="color:#8d8d99;font-weight:400">v1219-6</small></h1>
   <div class="btns">
     <button class="primary" id="bShow">재생 화면 (Tab)</button>
     <button id="bFull">전체화면 (F)</button>
@@ -960,6 +960,7 @@ $('bTheme').onclick = () => {
       state.sel = -1; selPt = -1; syncUI(); save();
       return toast('테마를 적용했어요');
     }
+    toast('평면 보정 안 됨: 트리 영역이 모서리에서 만나는 삼각형 2개가 아니에요 (' + state.shapes.filter(s => s.tag !== 'snow').map(s => s.pts.length + '점').join(', ') + ')');
     // trunk: the lowest part of the tree becomes a brown trunk instead of green
     let low = top; state.shapes.forEach(s => s.pts.forEach(p => { if (p[1] > low[1]) low = p; }));
     const cut = top[1] + (yMax - top[1]) * 0.82, tx = (top[0] + low[0]) / 2, tw = state.w * 0.06;
@@ -974,7 +975,7 @@ $('bTheme').onclick = () => {
     state.shapes.push(st);
   }
   state.sel = -1; selPt = -1; syncUI(); save();
-  toast('테마를 적용했어요');
+  if (key !== 'tree') toast('테마를 적용했어요');
 };
 
 // ---------- video export ----------
