@@ -40,7 +40,7 @@
 <div id="stage"><canvas id="cv"></canvas></div>
 
 <div id="panel">
-  <h1>프로젝션 맵핑 <small style="color:#8d8d99;font-weight:400">v1219-9</small></h1>
+  <h1>프로젝션 맵핑 <small style="color:#8d8d99;font-weight:400">v1219-10</small></h1>
   <div class="btns">
     <button class="primary" id="bShow">재생 화면 (Tab)</button>
     <button id="bFull">전체화면 (F)</button>
@@ -71,6 +71,8 @@
     </select></div>
   <div class="btns"><button class="primary" id="bTheme">테마 적용</button></div>
   <div class="hint" id="themeMsg" style="color:#ffd36b"></div>
+  <div class="row"><label>트리 스타일</label>
+    <select id="treeStyle"><option value="lights">빛 트리 (전구만)</option><option value="classic">그림 트리</option></select></div>
   <div class="row"><label>배경 모양</label>
     <select id="bgShape"><option value="circle">원</option><option value="rect">둥근 네모</option><option value="full">화면 가득</option></select></div>
   <div class="row"><label>트리 위치</label><input type="range" id="treeY" min="-0.3" max="0.3" step="0.01"><span class="val" id="treeYV"></span></div>
@@ -475,7 +477,7 @@ function bgPolys(mL, mR) {
            R: [[xC,yT],[xR,yT],[xR,yB],[xC,yB]].map(([x,y]) => applyM(mR,x,y)) };
 }
 // ---------- flat scene: background shape (circle / rounded rect) + tree + star ----------
-function sceneOpts() { return Object.assign({ bg:'circle', y:0.06, s:0.8 }, state.scene || {}); }
+function sceneOpts() { return Object.assign({ bg:'circle', y:0.06, s:0.8, style:'lights' }, state.scene || {}); }
 function bgOutline(o, t, cy) {        // background outline in tree-flat px: radius t around (FW/2, cy)
   const cx = FW/2, pts = [];
   for (let i = 0; i < 64; i++) {
@@ -504,11 +506,97 @@ function fitBg(o, mL, mR) {
   fitCache = Object.assign({ key }, best);
   return fitCache;
 }
+// soft glow sprites for bulbs, one per colour
+const spriteCache = {};
+function glowSprite(col) {
+  if (spriteCache[col]) return spriteCache[col];
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const x = c.getContext('2d'), gr = x.createRadialGradient(32,32,0,32,32,32);
+  gr.addColorStop(0, hexA(col, 1)); gr.addColorStop(0.25, hexA(col, 0.55)); gr.addColorStop(1, hexA(col, 0));
+  x.fillStyle = gr; x.fillRect(0,0,64,64);
+  return spriteCache[col] = c;
+}
+// light-only tree: warm string lights draped in a tree shape, soft glow behind that follows the day cycle
+function drawLightScene(g, s, phase, o, R, cyB) {
+  const k = FW/600, night = sky ? sky.night : 0.7, cx = FW/2;
+  const th = o.s*2*R, tw = th*FW/FH, ty = cyB - th/2 + o.y*2*R, base = ty + th*0.82;
+  // glow behind the tree (colour of the sky at this time of day)
+  const gc = sky ? sky.bot : '#2a3f8f', gt = sky ? sky.top : '#14224f';
+  let gr = g.createRadialGradient(cx, cyB, 0, cx, cyB, R);
+  gr.addColorStop(0, gc.replace('rgb(', 'rgba(').replace(')', `,${0.55 - 0.15*night})`).replace('#', '#'));
+  if (gc[0] === '#') { gr = g.createRadialGradient(cx, cyB, 0, cx, cyB, R); gr.addColorStop(0, hexA(gc, 0.5)); gr.addColorStop(0.6, hexA(gt, 0.22)); gr.addColorStop(1, hexA(gt, 0)); }
+  else { gr.addColorStop(0.6, gt.replace('rgb(', 'rgba(').replace(')', ',0.22)')); gr.addColorStop(1, gt.replace('rgb(', 'rgba(').replace(')', ',0)')); }
+  g.fillStyle = gr; g.beginPath(); g.arc(cx, cyB, R, 0, TAU); g.fill();
+  // warm halo right behind the tree
+  const hg = g.createRadialGradient(cx, ty + th*0.5, 0, cx, ty + th*0.5, th*0.62);
+  hg.addColorStop(0, `rgba(255,200,120,${0.10 + 0.14*night})`); hg.addColorStop(1, 'rgba(255,200,120,0)');
+  g.fillStyle = hg; g.beginPath(); g.arc(cx, ty + th*0.5, th*0.62, 0, TAU); g.fill();
+  // night sky: a few stars and the moon inside the glow
+  const n = Math.max(0, (night - 0.3)/0.7);
+  if (n > 0) {
+    const rs = rng(777); g.fillStyle = '#ffffff';
+    for (let i = 0; i < 70; i++) {
+      const a = rs()*TAU, d = Math.sqrt(rs())*R*0.95, x = cx + Math.cos(a)*d, y = cyB + Math.sin(a)*d, off = rs();
+      if (Math.abs(x - cx) < tw*0.55 && y > ty - 20*k && y < base + 30*k) continue;   // keep stars off the tree
+      g.globalAlpha = n*(1 - d/R)*(0.4 + 0.6*(0.5 + 0.5*Math.sin(TAU*(phase*3 + off))));
+      g.beginPath(); g.arc(x, y, (0.7 + rs()*1.3)*k, 0, TAU); g.fill();
+    }
+    g.globalAlpha = n*0.85; g.shadowColor = '#fff3c4'; g.shadowBlur = 36*k;
+    g.fillStyle = '#fff7da'; g.beginPath(); g.arc(cx - R*0.55, cyB - R*0.5, 22*k, 0, TAU); g.fill();
+    g.shadowBlur = 0; g.globalAlpha = 1;
+  }
+  // gentle snow, fading out towards the edge of the glow
+  const r = rng(s.id*104729 + 11); g.fillStyle = '#ffffff';
+  for (let i = 0; i < 150; i++) {
+    const x0 = cx + (r()*2 - 1)*R, y0 = r(), sz = (1 + r()*1.8)*k, m = 1 + Math.floor(r()*2), off = r(), amp = (6 + r()*12)*k;
+    const y = cyB - R + ((y0 + phase*s.speed*m) % 1)*2*R, x = x0 + amp*Math.sin(TAU*(phase*s.speed*m*2 + off));
+    const d = Math.hypot(x - cx, y - cyB) / R;
+    if (d >= 1) continue;
+    g.globalAlpha = 0.6*Math.sqrt(1 - d);
+    g.beginPath(); g.arc(x, y, sz, 0, TAU); g.fill();
+  }
+  g.globalAlpha = 1;
+  // string lights
+  const bulbs = [], wires = [];
+  const half = (y) => (y - ty)/(base - ty)*tw/2;
+  const edge = (side) => { const pts = []; for (let t = 0.04; t <= 1.0001; t += 0.035) { const y = ty + (base - ty)*t; pts.push([cx + side*half(y), y]); } return pts; };
+  const rows = 7;
+  for (let j = 1; j <= rows; j++) {          // draped strands across the tree, each sagging a little
+    const yj = ty + (base - ty)*(j/(rows + 0.2)), hw = half(yj), tilt = (j%2 ? 1 : -1)*th*0.025, sag = th*0.03, pts = [];
+    const nb = Math.max(4, Math.round(2*hw/(16*k)));
+    for (let i = 0; i <= nb; i++) { const u = -1 + 2*i/nb; pts.push([cx + u*hw*0.96, yj + tilt*u + sag*(1 - u*u)]); }
+    wires.push(pts); pts.forEach(p => bulbs.push(p));
+  }
+  [edge(-1), edge(1)].forEach(p => { wires.push(p); p.forEach(q => bulbs.push(q)); });
+  for (let i = 0; i < 4; i++) bulbs.push([cx, base + th*0.035*(i + 1)]);   // a few amber lights for the trunk
+  g.strokeStyle = 'rgba(255,215,150,0.18)'; g.lineWidth = 1.2*k;
+  wires.forEach(w => { g.beginPath(); w.forEach(([x,y], i) => i ? g.lineTo(x,y) : g.moveTo(x,y)); g.stroke(); });
+  const cols = ['#ffd9a0','#ffd9a0','#ffd9a0','#ffb35c','#ffe9c7','#ff8a6b'];
+  const rr = rng(31337), size = (10 + 10*night)*k;
+  g.globalCompositeOperation = 'lighter';
+  bulbs.forEach(([x, y], i) => {
+    const off = rr(), m = 1 + Math.floor(rr()*3), col = i >= bulbs.length - 4 ? '#ffb35c' : cols[Math.floor(rr()*cols.length)];
+    const tw2 = 0.55 + 0.45*(0.5 + 0.5*Math.sin(TAU*(phase*s.speed*m + off)));
+    g.globalAlpha = (0.55 + 0.45*night)*tw2;
+    g.drawImage(glowSprite(col), x - size, y - size, size*2, size*2);
+    g.globalAlpha = Math.min(1, 0.7 + 0.3*tw2); g.fillStyle = '#fff6e6';
+    g.beginPath(); g.arc(x, y, 1.6*k, 0, TAU); g.fill();
+  });
+  // glowing star with soft rays
+  const sx = cx, sy = ty - th*0.01, SR = tw*0.07, pulse = 0.8 + 0.2*Math.sin(TAU*phase*2);
+  g.globalAlpha = 0.35*pulse; g.drawImage(glowSprite('#ffd36b'), sx - SR*3, sy - SR*3, SR*6, SR*6);
+  g.globalCompositeOperation = 'source-over';
+  g.beginPath();
+  for (let i = 0; i < 10; i++) { const a = -Math.PI/2 + i*Math.PI/5, q = i%2 ? SR*0.42 : SR; g.lineTo(sx + q*Math.cos(a), sy + q*Math.sin(a)); }
+  g.closePath(); g.globalAlpha = pulse; g.shadowColor = '#ffd36b'; g.shadowBlur = 18*k; g.fillStyle = '#fff0b8'; g.fill();
+  g.shadowBlur = 0; g.globalAlpha = 1;
+}
 function drawScene(s, phase, mL, mR, faces) {
   const o = sceneOpts(), g = bctx, k = FW/600;
   g.setTransform(1,0,0,1,0,0); g.clearRect(0,0,BW,BH);
   g.save(); g.translate(-BOX, -BOY);                      // draw in tree-flat px
   const fit = fitBg(o, mL, mR), R = Math.max(fit.t, FW*0.2), cyB = fit.cy;
+  if (o.style !== 'classic') { drawLightScene(g, s, phase, o, R, cyB); g.restore(); return; }
   if (o.bg !== 'full') {
     const pts = bgOutline(o, R, cyB);
     g.beginPath(); pts.forEach(([x,y], i) => i ? g.lineTo(x,y) : g.moveTo(x,y)); g.closePath(); g.clip();
@@ -837,7 +925,7 @@ function syncUI() {
   $('loop').value = state.loop;
   $('master').value = state.master; $('masterV').textContent = Math.round(state.master*100);
   $('grid').checked = state.grid;
-  { const o = sceneOpts(); $('bgShape').value = o.bg; $('treeY').value = o.y; $('treeYV').textContent = Math.round(o.y*100); $('treeS').value = o.s; $('treeSV').textContent = Math.round(o.s*100); }
+  { const o = sceneOpts(); $('treeStyle').value = o.style; $('bgShape').value = o.bg; $('treeY').value = o.y; $('treeYV').textContent = Math.round(o.y*100); $('treeS').value = o.s; $('treeSV').textContent = Math.round(o.s*100); }
   $('dayCycle').checked = !!state.dayCycle; $('dayMin').value = state.dayMin || 20; $('fastSky').checked = fastSky;
   const list = $('list'); list.innerHTML = '';
   state.shapes.forEach((s, i) => {
@@ -909,6 +997,7 @@ $('dayMin').addEventListener('change', e => { state.dayMin = Math.max(1, Math.mi
 $('fastSky').addEventListener('change', e => { fastSky = e.target.checked; });
 const setScene = (k, v) => { state.scene = Object.assign(sceneOpts(), { [k]: v }); syncUI(); save(); };
 $('bgShape').addEventListener('change', e => setScene('bg', e.target.value));
+$('treeStyle').addEventListener('change', e => setScene('style', e.target.value));
 $('treeY').addEventListener('input', e => setScene('y', +e.target.value));
 $('treeS').addEventListener('input', e => setScene('s', +e.target.value));
 
@@ -1064,7 +1153,7 @@ $('bTheme').onclick = () => {
       sn.pts = [polys.L[0], polys.L[1], polys.R[1], polys.R[2], polys.L[2], polys.L[3]];
       state.shapes.unshift(sn);
       sn.name = '배경·트리 장면';
-      state.scene = Object.assign({ bg:'circle' }, state.scene && state.scene.bg ? { bg: state.scene.bg } : {}, { y:0.06, s:0.8 });
+      state.scene = Object.assign({ bg:'circle', style:'lights' }, state.scene || {}, { y:0.06, s:0.8 });
       state.sel = -1; selPt = -1; syncUI(); save();
       $('themeMsg').textContent = '평면 보정 적용됨 (트리 왼쪽·오른쪽 면)';
       return toast('테마를 적용했어요 (평면 보정)');
