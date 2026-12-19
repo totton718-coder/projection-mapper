@@ -40,7 +40,7 @@
 <div id="stage"><canvas id="cv"></canvas></div>
 
 <div id="panel">
-  <h1>프로젝션 맵핑 <small style="color:#8d8d99;font-weight:400">v1219-7</small></h1>
+  <h1>프로젝션 맵핑 <small style="color:#8d8d99;font-weight:400">v1219-9</small></h1>
   <div class="btns">
     <button class="primary" id="bShow">재생 화면 (Tab)</button>
     <button id="bFull">전체화면 (F)</button>
@@ -71,6 +71,10 @@
     </select></div>
   <div class="btns"><button class="primary" id="bTheme">테마 적용</button></div>
   <div class="hint" id="themeMsg" style="color:#ffd36b"></div>
+  <div class="row"><label>배경 모양</label>
+    <select id="bgShape"><option value="circle">원</option><option value="rect">둥근 네모</option><option value="full">화면 가득</option></select></div>
+  <div class="row"><label>트리 위치</label><input type="range" id="treeY" min="-0.3" max="0.3" step="0.01"><span class="val" id="treeYV"></span></div>
+  <div class="row"><label>트리 크기</label><input type="range" id="treeS" min="0.4" max="1.1" step="0.01"><span class="val" id="treeSV"></span></div>
   <div class="hint">맞춰 둔 영역 모양은 그대로 두고 색과 효과만 바꿔요. 트리는 가랜드·오너먼트·눈·꼭대기 별까지 한 번에 달아요.</div>
 
   <h2>영역</h2>
@@ -147,7 +151,7 @@ const off = document.createElement('canvas');
 const octx = off.getContext('2d');
 const $ = id => document.getElementById(id);
 const STORE = 'projmap.v1';
-const BASE = { w: 1280, h: 720, loop: 10, master: 1, grid: false, dayCycle: false, dayMin: 20, shapes: [], sel: -1 };
+const BASE = { w: 1280, h: 720, loop: 10, master: 1, grid: false, dayCycle: false, dayMin: 20, scene: { bg: 'circle', y: 0.06, s: 0.8 }, shapes: [], sel: -1 };
 let fastSky = false, sky = null;
 
 // ---------- state ----------
@@ -381,7 +385,8 @@ function drawFlatTree(s, phase) {
   flatKey = key;
   const g = fctx, k = FW/600, cutY = FH*0.82, p = phase*s.speed, frac = p - Math.floor(p);
   g.setTransform(1,0,0,1,0,0); g.clearRect(0,0,FW,FH);
-  // canopy
+  // canopy (clipped to the tree outline so the background shows around it)
+  g.save(); g.beginPath(); g.moveTo(FW/2, 0); g.lineTo(FW, cutY); g.lineTo(0, cutY); g.closePath(); g.clip();
   g.fillStyle = s.c2; g.fillRect(0,0,FW,cutY);
   const sh = g.createLinearGradient(0,0,0,cutY);
   sh.addColorStop(0,'rgba(255,255,255,0.12)'); sh.addColorStop(1,'rgba(0,0,0,0.30)');
@@ -420,6 +425,7 @@ function drawFlatTree(s, phase) {
     g.fillStyle = 'rgba(255,255,255,0.8)'; g.beginPath(); g.arc(x - rad*0.35, y - rad*0.35, rad*0.28, 0, TAU); g.fill();
   }
   g.globalAlpha = 1;
+  g.restore();
   // trunk
   const tw = FW*0.13, tg = g.createLinearGradient(FW/2 - tw/2, 0, FW/2 + tw/2, 0);
   tg.addColorStop(0,'#c08850'); tg.addColorStop(1,'#8a5a2b');
@@ -468,6 +474,88 @@ function bgPolys(mL, mR) {
   return { L: [[xL,yT],[xC,yT],[xC,yB],[xL,yB]].map(([x,y]) => applyM(mL,x,y)),
            R: [[xC,yT],[xR,yT],[xR,yB],[xC,yB]].map(([x,y]) => applyM(mR,x,y)) };
 }
+// ---------- flat scene: background shape (circle / rounded rect) + tree + star ----------
+function sceneOpts() { return Object.assign({ bg:'circle', y:0.06, s:0.8 }, state.scene || {}); }
+function bgOutline(o, t, cy) {        // background outline in tree-flat px: radius t around (FW/2, cy)
+  const cx = FW/2, pts = [];
+  for (let i = 0; i < 64; i++) {
+    const a = TAU*i/64, c = Math.cos(a), sn = Math.sin(a);
+    if (o.bg === 'rect') pts.push([cx + t*1.05*Math.sign(c)*Math.abs(c)**0.35, cy + t*Math.sign(sn)*Math.abs(sn)**0.35]);
+    else pts.push([cx + t*c, cy + t*sn]);
+  }
+  return pts;
+}
+// biggest background shape that still fits inside the projector image (and stays above the shelf)
+let fitCache = { key:'', t:0, cy:FH/2 };
+function fitBg(o, mL, mR) {
+  const key = JSON.stringify([o.bg, mL, mR, state.w, state.h]);
+  if (fitCache.key === key) return fitCache;
+  const ok = (t, cy) => bgOutline(o, t, cy).every(([x, y]) => {
+    if (y > FH*1.06) return false;
+    const [X, Y] = applyM(x <= FW/2 ? mL : mR, x, y);
+    return X >= 2 && X <= state.w - 2 && Y >= 2 && Y <= state.h - 2;
+  });
+  let best = { t:0, cy:FH/2 };
+  for (let cy = FH*0.05; cy <= FH*1.0; cy += FH*0.025) {
+    let lo = 0, hi = FW*3;
+    for (let i = 0; i < 20; i++) { const m = (lo + hi)/2; ok(m, cy) ? lo = m : hi = m; }
+    if (lo > best.t) best = { t: lo, cy };
+  }
+  fitCache = Object.assign({ key }, best);
+  return fitCache;
+}
+function drawScene(s, phase, mL, mR, faces) {
+  const o = sceneOpts(), g = bctx, k = FW/600;
+  g.setTransform(1,0,0,1,0,0); g.clearRect(0,0,BW,BH);
+  g.save(); g.translate(-BOX, -BOY);                      // draw in tree-flat px
+  const fit = fitBg(o, mL, mR), R = Math.max(fit.t, FW*0.2), cyB = fit.cy;
+  if (o.bg !== 'full') {
+    const pts = bgOutline(o, R, cyB);
+    g.beginPath(); pts.forEach(([x,y], i) => i ? g.lineTo(x,y) : g.moveTo(x,y)); g.closePath(); g.clip();
+  }
+  // sky
+  if (sky) {
+    const sg = g.createLinearGradient(0, BOY, 0, BOY + BH); sg.addColorStop(0, sky.top); sg.addColorStop(1, sky.bot);
+    g.fillStyle = sg; g.fillRect(BOX, BOY, BW, BH);
+    const n = Math.max(0, (sky.night - 0.3)/0.7);
+    if (n > 0) {
+      const rs = rng(777); g.fillStyle = '#ffffff';
+      for (let i = 0; i < 160; i++) {
+        const x = BOX + rs()*BW, y = BOY + rs()*BH*0.8, sz = (0.8 + rs()*1.6)*k, off = rs();
+        g.globalAlpha = n*(0.35 + 0.65*(0.5 + 0.5*Math.sin(TAU*(phase*3 + off))));
+        g.beginPath(); g.arc(x, y, sz, 0, TAU); g.fill();
+      }
+      const mx = FW/2 - R*0.55, my = cyB - R*0.55;   // moon in the upper left of the background
+      g.globalAlpha = n; g.shadowColor = '#fff3c4'; g.shadowBlur = 40*k;
+      g.fillStyle = '#fff7da'; g.beginPath(); g.arc(mx, my, 30*k, 0, TAU); g.fill();
+      g.shadowBlur = 0; g.globalAlpha = 1;
+    }
+  }
+  // snow
+  const r = rng(s.id*104729 + 11); g.fillStyle = s.c1;
+  for (let i = 0; i < 320; i++) {
+    const x0 = BOX + r()*BW, y0 = r(), sz = (1.4 + r()*3.2)*k, m = 1 + Math.floor(r()*2), off = r(), amp = (8 + r()*18)*k;
+    const fy = (y0 + phase*s.speed*m) % 1, x = x0 + amp*Math.sin(TAU*(phase*s.speed*m*2 + off));
+    g.globalAlpha = 0.45 + 0.55*(sz/(4.6*k));
+    g.beginPath(); g.arc(x, BOY + fy*BH, sz, 0, TAU); g.fill();
+  }
+  g.globalAlpha = 1;
+  g.restore(); g.save(); g.translate(-BOX, -BOY);
+  // tree
+  drawFlatTree(faces.L, phase);
+  // tree sized and placed relative to the background: s = height / diameter, y = shift down
+  const th = o.s*2*R, tw = th*FW/FH, ty = cyB - th/2 + o.y*2*R;
+  g.drawImage(flat, FW/2 - tw/2, ty, tw, th);
+  // star on top
+  const sx = FW/2, sy = ty + th*0.06, SR = tw*0.085;
+  g.beginPath();
+  for (let i = 0; i < 10; i++) { const a = -Math.PI/2 + i*Math.PI/5, rr = i%2 ? SR*0.45 : SR; g.lineTo(sx + rr*Math.cos(a), sy + rr*Math.sin(a)); }
+  g.closePath();
+  g.globalAlpha = 0.75 + 0.25*Math.sin(TAU*phase*2);
+  g.shadowColor = '#ffd36b'; g.shadowBlur = 24*k; g.fillStyle = '#ffe08a'; g.fill();
+  g.shadowBlur = 0; g.globalAlpha = 1;
+  g.restore();
+}
 // affine transform that maps 3 source points onto 3 destination points
 function affine3(src, dst) {
   const [[x1,y1],[x2,y2],[x3,y3]] = src, [[X1,Y1],[X2,Y2],[X3,Y3]] = dst;
@@ -497,7 +585,7 @@ function drawShape(s, phase) {
   if (s.effect === 'snow' && s.flatBg) {
     const f = treeFaces(), mL = f && faceAffine(f.L), mR = f && faceAffine(f.R);
     if (mL && mR) {
-      drawFlatSky(s, phase);
+      drawScene(s, phase, mL, mR, f);
       const polys = bgPolys(mL, mR);
       octx.setTransform(1,0,0,1,0,0); octx.globalCompositeOperation = 'source-over'; octx.filter = 'none';
       octx.clearRect(0,0,off.width,off.height);
@@ -512,6 +600,7 @@ function drawShape(s, phase) {
       return;
     }
   }
+  if (s.effect === 'xmastree' && s.flatTri && s.pts.length === 3 && state.shapes.some(x => x.flatBg)) return;
   if (s.effect === 'xmastree' && s.flatTri && s.pts.length === 3) {
     const m = faceAffine(s);
     if (m) {
@@ -748,6 +837,7 @@ function syncUI() {
   $('loop').value = state.loop;
   $('master').value = state.master; $('masterV').textContent = Math.round(state.master*100);
   $('grid').checked = state.grid;
+  { const o = sceneOpts(); $('bgShape').value = o.bg; $('treeY').value = o.y; $('treeYV').textContent = Math.round(o.y*100); $('treeS').value = o.s; $('treeSV').textContent = Math.round(o.s*100); }
   $('dayCycle').checked = !!state.dayCycle; $('dayMin').value = state.dayMin || 20; $('fastSky').checked = fastSky;
   const list = $('list'); list.innerHTML = '';
   state.shapes.forEach((s, i) => {
@@ -817,6 +907,10 @@ $('grid').addEventListener('change', e => { state.grid = e.target.checked; save(
 $('dayCycle').addEventListener('change', e => { state.dayCycle = e.target.checked; save(); if (state.dayCycle && !state.shapes.some(s => s.effect === 'snow')) toast('하늘은 눈 내리기 영역에 그려져요. 트리 테마를 적용하면 자동으로 생겨요.'); });
 $('dayMin').addEventListener('change', e => { state.dayMin = Math.max(1, Math.min(240, Math.round(+e.target.value || 20))); syncUI(); save(); });
 $('fastSky').addEventListener('change', e => { fastSky = e.target.checked; });
+const setScene = (k, v) => { state.scene = Object.assign(sceneOpts(), { [k]: v }); syncUI(); save(); };
+$('bgShape').addEventListener('change', e => setScene('bg', e.target.value));
+$('treeY').addEventListener('input', e => setScene('y', +e.target.value));
+$('treeS').addEventListener('input', e => setScene('s', +e.target.value));
 
 function addShape(tri) {
   pushUndo();
@@ -969,9 +1063,8 @@ $('bTheme').onclick = () => {
       sn.flatBg = true;
       sn.pts = [polys.L[0], polys.L[1], polys.R[1], polys.R[2], polys.L[2], polys.L[3]];
       state.shapes.unshift(sn);
-      const st = rectShape(0, 0, 1, 1, '트리 별');
-      Object.assign(st, { tag:'star', pts: flatStar(faces), effect:'breathe', c1:'#ffe08a', c2:'#a66b00', speed:2, feather:3 });
-      state.shapes.push(st);
+      sn.name = '배경·트리 장면';
+      state.scene = Object.assign({ bg:'circle' }, state.scene && state.scene.bg ? { bg: state.scene.bg } : {}, { y:0.06, s:0.8 });
       state.sel = -1; selPt = -1; syncUI(); save();
       $('themeMsg').textContent = '평면 보정 적용됨 (트리 왼쪽·오른쪽 면)';
       return toast('테마를 적용했어요 (평면 보정)');
