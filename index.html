@@ -1188,7 +1188,7 @@ $('bRec').onclick = () => {
   const reps = Math.max(1, Math.min(60, Math.round(+$('reps').value || 1)));
   const dur = state.loop * reps * 1000;
   const stream = cv.captureStream(30);
-  const bps = state.w >= 3840 ? 40e6 : state.w >= 1920 ? 16e6 : 10e6;
+  const bps = state.w >= 3840 ? 30e6 : state.w >= 1920 ? 10e6 : 5e6;
   const rec = new MediaRecorder(stream, { mimeType: recMime, videoBitsPerSecond: bps });
   const chunks = [];
   rec.ondataavailable = e => e.data.size && chunks.push(e.data);
