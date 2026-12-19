@@ -40,7 +40,7 @@
 <div id="stage"><canvas id="cv"></canvas></div>
 
 <div id="panel">
-  <h1>프로젝션 맵핑 <small style="color:#8d8d99;font-weight:400">v1219-10</small></h1>
+  <h1>프로젝션 맵핑 <small style="color:#8d8d99;font-weight:400">v1219-11</small></h1>
   <div class="btns">
     <button class="primary" id="bShow">재생 화면 (Tab)</button>
     <button id="bFull">전체화면 (F)</button>
@@ -741,9 +741,12 @@ function skyAt(now) {
 // ---------- render loop ----------
 let t0 = performance.now();
 let recording = null;
-function frame(now) {
+function frame(now) { draw(now); requestAnimationFrame(frame); }
+// offline rendering hook: draw the clean show view at an exact time (ms from the start)
+window.__pmDraw = (ms) => { const m = mode; mode = 'show'; draw(ms, 0); mode = m; return cv; };
+function draw(now, base) {
   const L = Math.max(1, state.loop) * 1000;
-  const el = now - (recording ? recording.start : t0);
+  const el = now - (base !== undefined ? base : recording ? recording.start : t0);
   const phase = (el % L) / L;
   sky = skyAt(now);
   ctx.setTransform(1,0,0,1,0,0);
@@ -755,7 +758,6 @@ function frame(now) {
     $('rec').textContent = `● 녹화 중 ${pct.toFixed(0)}% — 이 탭을 그대로 두세요`;
     if (el >= recording.dur) recording.stop();
   }
-  requestAnimationFrame(frame);
 }
 function drawOverlay() {
   const k = state.w / cv.getBoundingClientRect().width; // canvas px per screen px
@@ -909,8 +911,18 @@ addEventListener('keydown', e => {
     selPt = selPt < 0 ? 0 : (selPt + (k === ']' ? 1 : s.pts.length - 1)) % s.pts.length;
   }
 });
+// keep the screen awake while the show is running (Screen Wake Lock, Safari 16.4+ / Chrome)
+let wakeLock = null;
+async function keepAwake(on) {
+  try {
+    if (on && !wakeLock && navigator.wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); }
+    if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && mode === 'show') keepAwake(true); });
 function toggleMode() {
   mode = mode === 'edit' ? 'show' : 'edit';
+  keepAwake(mode === 'show');
   document.body.classList.toggle('show', mode === 'show');
   toast(mode === 'show' ? '재생 화면 — Tab 키로 편집으로 돌아가요' : '편집 화면');
 }
