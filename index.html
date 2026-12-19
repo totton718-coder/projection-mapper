@@ -40,7 +40,7 @@
 <div id="stage"><canvas id="cv"></canvas></div>
 
 <div id="panel">
-  <h1>프로젝션 맵핑 <small style="color:#8d8d99;font-weight:400">v1219-11</small></h1>
+  <h1>프로젝션 맵핑 <small style="color:#8d8d99;font-weight:400">v1219-12</small></h1>
   <div class="btns">
     <button class="primary" id="bShow">재생 화면 (Tab)</button>
     <button id="bFull">전체화면 (F)</button>
@@ -118,6 +118,13 @@
     <div class="hint" id="mediaHint"></div>
   </div>
 
+  <h2>파티 모드 (음악 반응)</h2>
+  <div class="row"><label>마이크로 듣기</label><input type="checkbox" id="party"></div>
+  <div class="row"><label>민감도</label><input type="range" id="sens" min="0.3" max="3" step="0.1"><span class="val" id="sensV"></span></div>
+  <div class="row"><label>소리 크기</label><div style="flex:1;height:8px;background:#222;border-radius:4px;overflow:hidden"><div id="meterBar" style="height:100%;width:0;background:#ffd36b"></div></div></div>
+  <div class="row"><label>무지개 전구</label><input type="checkbox" id="partyColor"></div>
+  <div class="hint">켜면 마이크 사용을 허용할지 물어봐요. 소리가 커지면 전구가 밝아지고, 쿵 하는 박자마다 빛이 번쩍이며 퍼져요. 반응이 약하면 민감도를 올리세요.</div>
+
   <h2>저장</h2>
   <div class="btns">
     <button id="bSave">프로젝트 파일 저장</button>
@@ -153,7 +160,7 @@ const off = document.createElement('canvas');
 const octx = off.getContext('2d');
 const $ = id => document.getElementById(id);
 const STORE = 'projmap.v1';
-const BASE = { w: 1280, h: 720, loop: 10, master: 1, grid: false, dayCycle: false, dayMin: 20, scene: { bg: 'circle', y: 0.06, s: 0.8 }, shapes: [], sel: -1 };
+const BASE = { w: 1280, h: 720, loop: 10, master: 1, grid: false, dayCycle: false, dayMin: 20, sens: 1, partyColor: true, scene: { bg: 'circle', y: 0.06, s: 0.8 }, shapes: [], sel: -1 };
 let fastSky = false, sky = null;
 
 // ---------- state ----------
@@ -518,7 +525,8 @@ function glowSprite(col) {
 }
 // light-only tree: warm string lights draped in a tree shape, soft glow behind that follows the day cycle
 function drawLightScene(g, s, phase, o, R, cyB) {
-  const k = FW/600, night = sky ? sky.night : 0.7, cx = FW/2;
+  const k = FW/600, night = sky ? sky.night : 0.7, cx = FW/2, A = audio, tNow = performance.now();
+  const lv = A.on ? A.level : 0, bt = A.on ? A.beat : 0, party = A.on && state.partyColor;
   const th = o.s*2*R, tw = th*FW/FH, ty = cyB - th/2 + o.y*2*R, base = ty + th*0.82;
   // glow behind the tree (colour of the sky at this time of day)
   const gc = sky ? sky.bot : '#2a3f8f', gt = sky ? sky.top : '#14224f';
@@ -526,10 +534,18 @@ function drawLightScene(g, s, phase, o, R, cyB) {
   gr.addColorStop(0, gc.replace('rgb(', 'rgba(').replace(')', `,${0.55 - 0.15*night})`).replace('#', '#'));
   if (gc[0] === '#') { gr = g.createRadialGradient(cx, cyB, 0, cx, cyB, R); gr.addColorStop(0, hexA(gc, 0.5)); gr.addColorStop(0.6, hexA(gt, 0.22)); gr.addColorStop(1, hexA(gt, 0)); }
   else { gr.addColorStop(0.6, gt.replace('rgb(', 'rgba(').replace(')', ',0.22)')); gr.addColorStop(1, gt.replace('rgb(', 'rgba(').replace(')', ',0)')); }
+  g.globalAlpha = Math.min(1, 1 + 0.6*bt + 0.4*lv);
   g.fillStyle = gr; g.beginPath(); g.arc(cx, cyB, R, 0, TAU); g.fill();
+  g.globalAlpha = 1;
+  // beat ripples: rings of light spreading out from the tree
+  A.ripples.forEach((t0, ri) => {
+    const a = (tNow - t0) / 1400; if (a < 0 || a >= 1) return;
+    g.strokeStyle = party ? hexA(HUES[(A.beats - ri + 12*99) % 12], (1-a)*0.55) : `rgba(255,225,170,${(1-a)*0.5})`;
+    g.lineWidth = (2 + 4*(1-a))*k; g.beginPath(); g.arc(cx, cyB, th*0.25 + a*R*0.8, 0, TAU); g.stroke();
+  });
   // warm halo right behind the tree
   const hg = g.createRadialGradient(cx, ty + th*0.5, 0, cx, ty + th*0.5, th*0.62);
-  hg.addColorStop(0, `rgba(255,200,120,${0.10 + 0.14*night})`); hg.addColorStop(1, 'rgba(255,200,120,0)');
+  hg.addColorStop(0, `rgba(255,200,120,${0.10 + 0.14*night + 0.25*bt})`); hg.addColorStop(1, 'rgba(255,200,120,0)');
   g.fillStyle = hg; g.beginPath(); g.arc(cx, ty + th*0.5, th*0.62, 0, TAU); g.fill();
   // night sky: a few stars and the moon inside the glow
   const n = Math.max(0, (night - 0.3)/0.7);
@@ -572,18 +588,19 @@ function drawLightScene(g, s, phase, o, R, cyB) {
   g.strokeStyle = 'rgba(255,215,150,0.18)'; g.lineWidth = 1.2*k;
   wires.forEach(w => { g.beginPath(); w.forEach(([x,y], i) => i ? g.lineTo(x,y) : g.moveTo(x,y)); g.stroke(); });
   const cols = ['#ffd9a0','#ffd9a0','#ffd9a0','#ffb35c','#ffe9c7','#ff8a6b'];
-  const rr = rng(31337), size = (10 + 10*night)*k;
+  const rr = rng(31337), size = (10 + 10*night)*k*(1 + 0.8*lv + 0.5*bt), shift = Math.floor(tNow/450) + A.beats*2;
   g.globalCompositeOperation = 'lighter';
   bulbs.forEach(([x, y], i) => {
-    const off = rr(), m = 1 + Math.floor(rr()*3), col = i >= bulbs.length - 4 ? '#ffb35c' : cols[Math.floor(rr()*cols.length)];
+    const off = rr(), m = 1 + Math.floor(rr()*3), pick = Math.floor(rr()*cols.length);
+    const col = party ? HUES[(i + shift) % 12] : i >= bulbs.length - 4 ? '#ffb35c' : cols[pick];
     const tw2 = 0.55 + 0.45*(0.5 + 0.5*Math.sin(TAU*(phase*s.speed*m + off)));
-    g.globalAlpha = (0.55 + 0.45*night)*tw2;
+    g.globalAlpha = Math.min(1, (0.55 + 0.45*night)*tw2*(1 + 0.6*lv) + 0.35*bt);
     g.drawImage(glowSprite(col), x - size, y - size, size*2, size*2);
     g.globalAlpha = Math.min(1, 0.7 + 0.3*tw2); g.fillStyle = '#fff6e6';
     g.beginPath(); g.arc(x, y, 1.6*k, 0, TAU); g.fill();
   });
   // glowing star with soft rays
-  const sx = cx, sy = ty - th*0.01, SR = tw*0.07, pulse = 0.8 + 0.2*Math.sin(TAU*phase*2);
+  const sx = cx, sy = ty - th*0.01, SR = tw*0.07*(1 + 0.25*bt), pulse = Math.max(0.8 + 0.2*Math.sin(TAU*phase*2), bt);
   g.globalAlpha = 0.35*pulse; g.drawImage(glowSprite('#ffd36b'), sx - SR*3, sy - SR*3, SR*6, SR*6);
   g.globalCompositeOperation = 'source-over';
   g.beginPath();
@@ -738,6 +755,47 @@ function skyAt(now) {
   return { top: mix(A.top, B.top, t), bot: mix(A.bot, B.bot, t), night: A.night*(1-t) + B.night*t, name: NAMES[t < 0.5 ? i : (i+1)%4] };
 }
 
+// ---------- party mode: listen through the microphone and react to loudness and beats ----------
+const audio = { on:false, level:0, beat:0, bassAvg:0, beats:0, lastBeat:0, ripples:[], an:null, td:null, fd:null, ctx:null, stream:null };
+window.__pmAudio = audio;
+async function startMic() {
+  try {
+    audio.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation:false, noiseSuppression:false, autoGainControl:false } });
+    audio.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = audio.ctx.createMediaStreamSource(audio.stream);
+    audio.an = audio.ctx.createAnalyser(); audio.an.fftSize = 1024; audio.an.smoothingTimeConstant = 0.3;
+    src.connect(audio.an);
+    audio.td = new Float32Array(audio.an.fftSize); audio.fd = new Uint8Array(audio.an.frequencyBinCount);
+    audio.on = true; toast('파티 모드 시작! 음악에 맞춰 빛이 반응해요');
+  } catch (e) { audio.on = false; $('party').checked = false; toast('마이크를 쓸 수 없어요. 사파리 설정에서 이 사이트의 마이크를 허용해 주세요.'); }
+}
+function stopMic() {
+  audio.on = false; audio.level = 0; audio.beat = 0;
+  try { audio.stream && audio.stream.getTracks().forEach(t => t.stop()); audio.ctx && audio.ctx.close(); } catch (e) {}
+  audio.stream = audio.ctx = audio.an = null;
+}
+function updateAudio(now) {
+  if (!audio.on || !audio.an) { audio.beat *= 0.9; return; }
+  audio.an.getFloatTimeDomainData(audio.td); audio.an.getByteFrequencyData(audio.fd);
+  let sum = 0; for (const v of audio.td) sum += v*v;
+  const rms = Math.sqrt(sum / audio.td.length), sens = state.sens || 1;
+  const target = Math.min(1, rms * sens * 5);
+  audio.level += (target - audio.level) * (target > audio.level ? 0.5 : 0.08);
+  let bass = 0; for (let i = 1; i <= 8; i++) bass += audio.fd[i]; bass = bass / 8 / 255 * Math.min(2, sens);
+  if (bass > audio.bassAvg * 1.3 + 0.04 && now - audio.lastBeat > 260) {
+    audio.beat = 1; audio.beats++; audio.lastBeat = now; audio.ripples.push(now);
+  } else audio.beat *= 0.88;
+  audio.bassAvg = audio.bassAvg * 0.94 + bass * 0.06;
+  audio.ripples = audio.ripples.filter(t => now - t < 1400);
+  const mb = $('meterBar'); if (mb) mb.style.width = Math.round(audio.level * 100) + '%';
+}
+function hslHex(h, s2, l) {
+  s2 /= 100; l /= 100; const a = s2 * Math.min(l, 1 - l);
+  const f = n => { const k = (n + h/30) % 12; const c = l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); return Math.round(c*255).toString(16).padStart(2,'0'); };
+  return '#' + f(0) + f(8) + f(4);
+}
+const HUES = Array.from({ length: 12 }, (_, i) => hslHex(i*30, 95, 65));
+
 // ---------- render loop ----------
 let t0 = performance.now();
 let recording = null;
@@ -749,6 +807,7 @@ function draw(now, base) {
   const el = now - (base !== undefined ? base : recording ? recording.start : t0);
   const phase = (el % L) / L;
   sky = skyAt(now);
+  updateAudio(now);
   ctx.setTransform(1,0,0,1,0,0);
   ctx.globalAlpha = 1; ctx.fillStyle = '#000'; ctx.fillRect(0,0,cv.width,cv.height);
   state.shapes.forEach(s => drawShape(s, phase));
@@ -938,6 +997,7 @@ function syncUI() {
   $('master').value = state.master; $('masterV').textContent = Math.round(state.master*100);
   $('grid').checked = state.grid;
   { const o = sceneOpts(); $('treeStyle').value = o.style; $('bgShape').value = o.bg; $('treeY').value = o.y; $('treeYV').textContent = Math.round(o.y*100); $('treeS').value = o.s; $('treeSV').textContent = Math.round(o.s*100); }
+  $('party').checked = audio.on; $('sens').value = state.sens || 1; $('sensV').textContent = (state.sens || 1).toFixed(1); $('partyColor').checked = state.partyColor !== false;
   $('dayCycle').checked = !!state.dayCycle; $('dayMin').value = state.dayMin || 20; $('fastSky').checked = fastSky;
   const list = $('list'); list.innerHTML = '';
   state.shapes.forEach((s, i) => {
@@ -1010,6 +1070,9 @@ $('fastSky').addEventListener('change', e => { fastSky = e.target.checked; });
 const setScene = (k, v) => { state.scene = Object.assign(sceneOpts(), { [k]: v }); syncUI(); save(); };
 $('bgShape').addEventListener('change', e => setScene('bg', e.target.value));
 $('treeStyle').addEventListener('change', e => setScene('style', e.target.value));
+$('party').addEventListener('change', e => { e.target.checked ? startMic() : stopMic(); });
+$('sens').addEventListener('input', e => { state.sens = +e.target.value; $('sensV').textContent = state.sens.toFixed(1); save(); });
+$('partyColor').addEventListener('change', e => { state.partyColor = e.target.checked; save(); });
 $('treeY').addEventListener('input', e => setScene('y', +e.target.value));
 $('treeS').addEventListener('input', e => setScene('s', +e.target.value));
 
