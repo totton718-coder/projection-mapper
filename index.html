@@ -9,10 +9,21 @@
   #stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
   canvas{display:block;background:#000;touch-action:none}
   body.show canvas{cursor:none}
-  #panel{position:fixed;top:12px;right:12px;width:310px;max-height:calc(100% - 24px);overflow:auto;background:rgba(22,22,27,.95);border:1px solid #34343c;border-radius:12px;padding:12px 14px;font-size:13px;box-sizing:border-box;z-index:5}
+  #panel{position:fixed;top:12px;right:12px;width:310px;max-height:calc(100% - 24px);overflow:auto;background:rgba(22,22,27,.95);border:1px solid #34343c;border-radius:12px;padding:0 14px 12px;font-size:13px;box-sizing:border-box;z-index:5;color-scheme:dark}
   body.show #panel,body.nopanel #panel{display:none}
+  #panelHead{position:sticky;top:0;z-index:1;margin:0 -14px;padding:12px 14px 4px;background:#16161b;border-bottom:1px solid #2a2a32}
+  #panel [hidden]{display:none!important}
+  .sub{margin-left:6px;padding-left:8px;border-left:2px solid #34343c}
+  .sub .row label{flex-basis:74px}
+  details{border-top:1px solid #2a2a32}
+  details:first-of-type{margin-top:14px}
+  summary{display:flex;align-items:center;min-height:34px;font-size:12px;font-weight:600;color:#b8b8c2;cursor:pointer}
+  summary::-webkit-details-marker{display:none}
+  summary::before{content:'▸';width:16px}
+  details[open] summary::before{content:'▾'}
+  summary:hover{color:#eee}
   h1{font-size:15px;margin:0 0 8px}
-  h2{font-size:12px;color:#9a9aa6;margin:14px 0 6px;font-weight:600;letter-spacing:.02em}
+  h2{font-size:13px;color:#cfcfd8;margin:14px 0 6px;font-weight:600;letter-spacing:.02em}
   .row{display:flex;align-items:center;gap:8px;margin:5px 0}
   .row label{flex:0 0 88px;color:#b8b8c2}
   .row input[type=range]{flex:1}
@@ -21,74 +32,68 @@
   .val{width:34px;text-align:right;color:#9a9aa6;font-variant-numeric:tabular-nums}
   button{background:#2b2b34;color:#eee;border:1px solid #444450;border-radius:7px;padding:6px 9px;font:inherit;cursor:pointer}
   button:hover{background:#383844}
-  button.primary{background:#2f6fed;border-color:#2f6fed}
-  button.primary:hover{background:#4580f5}
+  button.primary{background:#2155c4;border-color:#2155c4;color:#fff}
+  button.primary:hover{background:#2a63d8}
+  button:disabled,button:disabled:hover{opacity:.45;cursor:default;background:#2b2b34}
+  button.primary:disabled,button.primary:disabled:hover{background:#2155c4}
   button.danger{color:#ff8b8b}
   .btns{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
   #list{display:flex;flex-direction:column;gap:3px;margin:6px 0}
   #list div{padding:5px 8px;border-radius:6px;background:#1b1b21;cursor:pointer;display:flex;justify-content:space-between}
   #list div.on{background:#1f3b73}
   #list small{color:#8d8d99}
+  #list div.on small{color:#d8e4ff}
   .hint{color:#8d8d99;font-size:12px;line-height:1.55}
   .hint b{color:#cfcfd8;font-weight:600}
   #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:rgba(20,20,26,.92);border:1px solid #3a3a44;padding:8px 14px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .3s;pointer-events:none;z-index:9}
   #rec{position:fixed;left:16px;top:16px;background:rgba(160,20,30,.9);padding:8px 12px;border-radius:8px;font-size:13px;display:none;z-index:9}
-  #shapeBox[hidden]{display:none}
+  .row input{min-width:0}
+  .row input[type=file]{flex:1}
+  .row input[type=checkbox]{flex-shrink:0}
+  /* the desktop canvas must keep its position when the panel folds, mappings are aligned to it */
+  #bOpen,#bBack{display:none}
+  #bOpen,#bBack{position:fixed;right:16px;padding:10px 16px;font-size:14px;z-index:8}
+  #bOpen{bottom:16px}
+  #bBack{top:16px}
+  body.show #bBack.on{display:block}
+  body.nopanel:not(.show) #bOpen{display:block}
+  @media (hover:hover) and (pointer:fine){   /* the edit screen is projected too: keep the button faint */
+    #bOpen{opacity:.4}
+    #bOpen:hover,#bOpen:focus-visible{opacity:1}
+  }
+  @media (max-width:700px) and (orientation:portrait){
+    #panel{top:auto;left:0;right:0;bottom:0;width:auto;height:50%;max-height:none;border-radius:12px 12px 0 0}
+    body:not(.show):not(.nopanel) #stage{bottom:50%}
+  }
 </style>
 </head>
 <body>
 <div id="stage"><canvas id="cv"></canvas></div>
 
 <div id="panel">
-  <h1>프로젝션 맵핑 <small style="color:#8d8d99;font-weight:400">v1219-14</small></h1>
-  <div class="btns">
-    <button class="primary" id="bShow">재생 화면 (Tab)</button>
-    <button id="bFull">전체화면 (F)</button>
+  <div id="panelHead">
+    <h1>프로젝션 맵핑 <small style="color:#8d8d99;font-weight:400">v1220-16</small></h1>
+    <div class="btns">
+      <button class="primary" id="bShow">재생 화면 (Tab)</button>
+      <button id="bFull">전체화면 (F)</button>
+      <button id="bUndo" title="Ctrl+Z" disabled>되돌리기</button>
+      <button id="bFold">패널 접기 (H)</button>
+    </div>
   </div>
 
-  <h2>출력 설정</h2>
-  <div class="row"><label>해상도</label>
-    <select id="res">
-      <option value="1280x720">1280 × 720 (PH55HT 기본)</option>
-      <option value="1920x1080">1920 × 1080 (FHD)</option>
-      <option value="3840x2160">3840 × 2160 (4K)</option>
-    </select></div>
-  <div class="row"><label>반복 길이(초)</label><input type="number" id="loop" min="2" max="120" step="1"></div>
-  <div class="row"><label>전체 밝기</label><input type="range" id="master" min="0" max="1" step="0.01"><span class="val" id="masterV"></span></div>
+  <h2>① 영역 맞추기</h2>
   <div class="row"><label>맞춤 격자 (G)</label><input type="checkbox" id="grid"></div>
-  <div class="row"><label>하루 흐름</label><input type="checkbox" id="dayCycle"><span class="hint">낮 → 노을 → 밤 → 새벽 (눈 영역 하늘)</span></div>
-  <div class="row"><label>한 바퀴(분)</label><input type="number" id="dayMin" min="1" max="240" step="1"></div>
-  <div class="row"><label>빠르게 보기</label><input type="checkbox" id="fastSky"><span class="hint">60배 빠르게 미리보기</span></div>
-
-  <h2>테마 (한 번에 꾸미기)</h2>
-  <div class="row"><label>테마</label>
-    <select id="theme">
-      <option value="tree">크리스마스 트리</option>
-      <option value="prism">프리즘</option>
-      <option value="sunset">노을 피라미드</option>
-      <option value="aurora">오로라</option>
-      <option value="alt">번갈아 숨쉬기</option>
-    </select></div>
-  <div class="btns"><button class="primary" id="bTheme">테마 적용</button></div>
-  <div class="hint" id="themeMsg" style="color:#ffd36b"></div>
-  <div class="row"><label>트리 스타일</label>
-    <select id="treeStyle"><option value="lights">빛 트리 (전구만)</option><option value="classic">그림 트리</option></select></div>
-  <div class="row"><label>배경 모양</label>
-    <select id="bgShape"><option value="circle">원</option><option value="rect">둥근 네모</option><option value="full">화면 가득</option></select></div>
-  <div class="row"><label>트리 위치</label><input type="range" id="treeY" min="-0.3" max="0.3" step="0.01"><span class="val" id="treeYV"></span></div>
-  <div class="row"><label>트리 크기</label><input type="range" id="treeS" min="0.4" max="1.1" step="0.01"><span class="val" id="treeSV"></span></div>
-  <div class="hint">맞춰 둔 영역 모양은 그대로 두고 색과 효과만 바꿔요. 트리는 가랜드·오너먼트·눈·꼭대기 별까지 한 번에 달아요.</div>
-
-  <h2>영역</h2>
   <div class="btns">
     <button id="bAdd">+ 사각형</button>
     <button id="bAddTri">+ 삼각형</button>
-    <button id="bDup">복제</button>
-    <button id="bUp">위로</button>
-    <button id="bDown">아래로</button>
-    <button id="bDel" class="danger">삭제</button>
   </div>
   <div id="list"></div>
+  <div class="btns">
+    <button id="bDup">복제</button>
+    <button id="bUp">앞으로</button>
+    <button id="bDown">뒤로</button>
+    <button id="bDel" class="danger">삭제</button>
+  </div>
 
   <div id="shapeBox">
     <h2>선택한 영역</h2>
@@ -108,52 +113,102 @@
         <option value="snow">눈 내리기</option>
         <option value="media">사진 / 영상</option>
       </select></div>
+    <div class="hint" id="faceHint" hidden>이 영역은 트리를 붙이는 면이에요. 트리 모양은 꾸미기에서 바꾸세요.</div>
     <div class="row" id="rowC1"><label>색 1</label><input type="color" id="sC1"></div>
     <div class="row" id="rowC2"><label>색 2 / 배경</label><input type="color" id="sC2"></div>
-    <div class="row"><label>속도</label><input type="range" id="sSpeed" min="1" max="8" step="1"><span class="val" id="sSpeedV"></span></div>
-    <div class="row"><label>밝기</label><input type="range" id="sOpacity" min="0" max="1" step="0.01"><span class="val" id="sOpacityV"></span></div>
-    <div class="row"><label>가장자리 흐림</label><input type="range" id="sFeather" min="0" max="60" step="1"><span class="val" id="sFeatherV"></span></div>
+    <div class="row" id="rowSpeed"><label>속도</label><input type="range" id="sSpeed" min="1" max="8" step="1"><span class="val" id="sSpeedV"></span></div>
+    <div class="row" id="rowOpacity"><label>밝기</label><input type="range" id="sOpacity" min="0" max="1" step="0.01"><span class="val" id="sOpacityV"></span></div>
+    <div class="row" id="rowFeather"><label>가장자리 흐림</label><input type="range" id="sFeather" min="0" max="60" step="1"><span class="val" id="sFeatherV"></span></div>
     <div class="row" id="rowLine"><label>선 두께</label><input type="range" id="sLine" min="1" max="60" step="1"><span class="val" id="sLineV"></span></div>
     <div class="row" id="rowMedia"><label>파일</label><input type="file" id="sMedia" accept="image/*,video/*"></div>
     <div class="hint" id="mediaHint"></div>
   </div>
 
-  <h2>파티 모드 (음악 반응)</h2>
-  <div class="row"><label>마이크로 듣기</label><input type="checkbox" id="party"></div>
+  <h2>② 꾸미기</h2>
+  <div class="row"><label>테마</label>
+    <select id="theme">
+      <option value="tree">크리스마스 트리</option>
+      <option value="prism">프리즘</option>
+      <option value="sunset">노을 피라미드</option>
+      <option value="aurora">오로라</option>
+      <option value="alt">번갈아 숨쉬기</option>
+    </select></div>
+  <div class="btns"><button class="primary" id="bTheme">테마 적용</button></div>
+  <div class="hint" id="themeMsg" style="color:#ffd36b"></div>
+  <div class="hint">색과 효과를 한 번에 바꿔요. 크리스마스 트리는 삼각형 영역 2개가 벽 모서리에서 맞닿아 있어야 하고, 모양을 삼각형으로 다듬을 수 있어요. 마음에 안 들면 되돌리기를 누르세요.</div>
+  <div id="treeBox" hidden>
+  <div class="row"><label>트리 스타일</label>
+    <select id="treeStyle"><option value="lights">빛 트리 (전구만)</option><option value="classic">그림 트리</option></select></div>
+  <div class="row"><label>배경 모양</label>
+    <select id="bgShape"><option value="circle">원</option><option value="rect">둥근 네모</option><option value="full">화면 가득</option></select></div>
+  <div class="row"><label>트리 위치</label><input type="range" id="treeY" min="-0.3" max="0.3" step="0.01"><span class="val" id="treeYV"></span></div>
+  <div class="row"><label>트리 크기</label><input type="range" id="treeS" min="0.4" max="1.1" step="0.01"><span class="val" id="treeSV"></span></div>
+  </div>
+  <div id="dayBox" hidden>
+  <div class="row"><label>하루 흐름</label><input type="checkbox" id="dayCycle"><span class="hint">낮 → 노을 → 밤 → 새벽</span></div>
+    <div class="sub" id="daySub">
+  <div class="row"><label>한 바퀴(분)</label><input type="number" id="dayMin" min="1" max="240" step="1"></div>
+  <div class="row"><label>빠르게 보기</label><input type="checkbox" id="fastSky"><span class="hint">60배 빠르게 미리보기</span></div>
+    </div>
+  </div>
+
+  <h2>③ 재생</h2>
+  <div class="row"><label>전체 밝기</label><input type="range" id="master" min="0" max="1" step="0.01"><span class="val" id="masterV"></span></div>
+  <div class="row"><label>파티 모드</label><input type="checkbox" id="party"><span class="hint">마이크로 음악을 들어요</span></div>
+  <div class="sub" id="partySub" hidden>
   <div class="row"><label>민감도</label><input type="range" id="sens" min="0.3" max="3" step="0.1"><span class="val" id="sensV"></span></div>
   <div class="row"><label>소리 크기</label><div style="flex:1;height:8px;background:#222;border-radius:4px;overflow:hidden"><div id="meterBar" style="height:100%;width:0;background:#ffd36b"></div></div></div>
   <div class="row"><label>무지개 전구</label><input type="checkbox" id="partyColor"></div>
+    <div class="hint">빛 트리의 전구가 소리에 맞춰 밝아지고, 쿵 하는 박자마다 빛이 퍼져요. 반응이 약하면 민감도를 올리세요.</div>
   <div class="row"><label>박자 사진</label><input type="file" id="beatImg" accept="image/*"></div>
+    <div id="beatSub" hidden>
   <div class="row"><label>사진 투명도</label><input type="range" id="beatAlpha" min="0.1" max="1" step="0.05"><span class="val" id="beatAlphaV"></span></div>
   <div class="row"><label>사진 크기</label><input type="range" id="beatSize" min="0.2" max="1.2" step="0.05"><span class="val" id="beatSizeV"></span></div>
   <div class="row"><label>사진 간격(초)</label><input type="number" id="beatGap" min="0" max="60" step="1"></div>
-  <div class="btns"><button id="beatImgClear">사진 빼기</button></div>
-  <div class="hint">사진을 넣으면 박자에 맞춰 사진이 가운데서 커졌다가 사라져요. 사진은 정한 간격마다 한 번만 나오고, 그 사이 박자는 빛 동그라미로 퍼져요. 사진은 이 브라우저에만 저장돼요.</div>
-  <div class="hint">켜면 마이크 사용을 허용할지 물어봐요. 소리가 커지면 전구가 밝아지고, 쿵 하는 박자마다 빛이 번쩍이며 퍼져요. 반응이 약하면 민감도를 올리세요.</div>
+      <div class="btns"><button id="beatImgClear">사진 빼기</button></div>
+    </div>
+    <div class="hint">사진을 넣으면 정한 간격마다 박자에 맞춰 가운데서 커졌다가 사라져요. 사진은 이 브라우저에만 저장돼요.</div>
+  </div>
 
-  <h2>저장</h2>
+  <details>
+    <summary>저장</summary>
   <div class="btns">
     <button id="bSave">프로젝트 파일 저장</button>
     <button id="bLoad">불러오기</button>
     <input type="file" id="fLoad" accept=".json,application/json" hidden>
   </div>
   <div class="hint">브라우저에도 자동 저장돼요. 다른 컴퓨터로 옮길 땐 파일로 저장하세요.</div>
-
-  <h2>영상으로 내보내기</h2>
+  </details>
+  <details>
+    <summary>영상으로 내보내기</summary>
   <div class="row"><label>반복 횟수</label><input type="number" id="reps" min="1" max="60" step="1" value="1"></div>
   <div class="btns"><button class="primary" id="bRec">영상 만들기</button></div>
   <div class="hint" id="recHint"></div>
-
-  <h2>조작법</h2>
-  <div class="hint">
+  </details>
+  <details>
+    <summary>고급 설정</summary>
+  <div class="row"><label>해상도</label>
+    <select id="res">
+      <option value="1280x720">1280 × 720 (PH55HT 기본)</option>
+      <option value="1920x1080">1920 × 1080 (FHD)</option>
+      <option value="3840x2160">3840 × 2160 (4K)</option>
+    </select></div>
+  <div class="row"><label>반복 길이(초)</label><input type="number" id="loop" min="2" max="120" step="1"></div>
+  </details>
+  <details>
+    <summary>조작법</summary>
+    <div class="hint">
     <b>점 드래그</b> 모서리 맞추기 · <b>영역 안 드래그</b> 통째로 이동<br>
     <b>선 위 더블클릭</b> 점 추가 · <b>점 우클릭 / Delete</b> 점 삭제<br>
     <b>방향키</b> 1px 미세 이동 · <b>Shift+방향키</b> 10px<br>
     <b>[ ]</b> 점 차례로 선택 · <b>Tab</b> 편집 ↔ 재생<br>
     <b>F</b> 전체화면 · <b>H</b> 패널 숨김 · <b>G</b> 격자 · <b>Ctrl+Z</b> 되돌리기
-  </div>
+    </div>
+  </details>
 </div>
 
+<button id="bOpen">설정 열기</button>
+<button id="bBack" class="primary">편집으로 돌아가기</button>
 <div id="toast"></div>
 <div id="rec"></div>
 
@@ -219,13 +274,25 @@ function load(obj) {
   applySize(); syncUI();
 }
 function pushUndo() {
-  undoStack.push(JSON.stringify({ shapes: state.shapes.map(s => ({ ...s, media: null })), sel: state.sel, media: state.shapes.map(s => [s.id, s.media]) }));
+  undoStack.push(JSON.stringify({ w: state.w, h: state.h, scene: state.scene, dayCycle: state.dayCycle, shapes: state.shapes.map(s => ({ ...s, media: null })), sel: state.sel, media: state.shapes.map(s => [s.id, s.media]) }));
   if (undoStack.length > 60) undoStack.shift();
+  $('bUndo').disabled = false;
+}
+// sliders and text boxes: one undo step per edit, taken just before the first change
+function undoOnce(el) {
+  let armed = true;
+  el.addEventListener('input', () => { if (armed) { pushUndo(); armed = false; } });
+  // change does not fire when the value ends where it started, so re-arm on blur and on a new drag too
+  ['change', 'blur', 'pointerdown'].forEach(n => el.addEventListener(n, () => { armed = true; }));
 }
 function undo() {
   const raw = undoStack.pop(); if (!raw) return toast('더 되돌릴 게 없어요');
   const u = JSON.parse(raw); const mm = new Map(u.media);
   state.shapes = u.shapes.map(s => ({ ...s, media: mm.get(s.id) || null }));
+  // point coordinates belong to the resolution they were saved at, so restore both together
+  if (u.w !== state.w || u.h !== state.h) { state.w = u.w; state.h = u.h; applySize(); }
+  state.scene = u.scene; state.dayCycle = u.dayCycle;
+  $('themeMsg').textContent = ''; $('bUndo').disabled = !undoStack.length;
   state.sel = u.sel; selPt = -1; syncUI(); save();
 }
 
@@ -790,8 +857,8 @@ async function startMic() {
     audio.an = audio.ctx.createAnalyser(); audio.an.fftSize = 1024; audio.an.smoothingTimeConstant = 0.3;
     src.connect(audio.an);
     audio.td = new Float32Array(audio.an.fftSize); audio.fd = new Uint8Array(audio.an.frequencyBinCount);
-    audio.on = true; toast('파티 모드 시작! 음악에 맞춰 빛이 반응해요');
-  } catch (e) { audio.on = false; $('party').checked = false; toast('마이크를 쓸 수 없어요. 사파리 설정에서 이 사이트의 마이크를 허용해 주세요.'); }
+    audio.on = true; syncUI(); toast('파티 모드 시작! 음악에 맞춰 빛이 반응해요');
+  } catch (e) { audio.on = false; syncUI(); toast('마이크를 쓸 수 없어요. 브라우저 설정에서 이 사이트의 마이크를 허용해 주세요.'); }
 }
 function stopMic() {
   audio.on = false; audio.level = 0; audio.beat = 0;
@@ -891,7 +958,8 @@ function applySize() {
   fit();
 }
 function fit() {
-  const sc = Math.min(innerWidth / state.w, innerHeight / state.h);
+  const box = $('stage');   // full window, or the upper half while the phone panel is open
+  const sc = Math.min(box.clientWidth / state.w, box.clientHeight / state.h);
   cv.style.width = state.w*sc + 'px'; cv.style.height = state.h*sc + 'px';
 }
 addEventListener('resize', fit);
@@ -920,13 +988,14 @@ cv.addEventListener('pointerdown', e => {
   const [x, y] = toCanvas(e);
   const hp = hitPoint(x, y);
   if (hp) {
-    pushUndo(); state.sel = hp[0]; selPt = hp[1];
+    state.sel = hp[0]; selPt = hp[1];
     drag = { kind: 'pt', ox: x - state.shapes[hp[0]].pts[hp[1]][0], oy: y - state.shapes[hp[0]].pts[hp[1]][1] };
   } else {
     const i = hitShape(x, y);
-    if (i >= 0) { pushUndo(); state.sel = i; selPt = -1; drag = { kind: 'shape', lx: x, ly: y }; }
+    if (i >= 0) { state.sel = i; selPt = -1; drag = { kind: 'shape', lx: x, ly: y }; }
     else { state.sel = -1; selPt = -1; }
   }
+  if (drag) { drag.x0 = x; drag.y0 = y; }
   cv.setPointerCapture(e.pointerId);
   syncUI();
 });
@@ -934,6 +1003,10 @@ cv.addEventListener('pointermove', e => {
   if (!drag) return;
   const [x, y] = toCanvas(e), s = state.shapes[state.sel];
   if (!s) return;
+  if (!drag.moved) {                                    // a plain click is not an edit
+    if (x === drag.x0 && y === drag.y0) return;
+    pushUndo(); drag.moved = true;
+  }
   if (drag.kind === 'pt') {
     s.pts[selPt] = [clampX(x - drag.ox), clampY(y - drag.oy)];
   } else {
@@ -972,13 +1045,14 @@ function deletePoint() {
 let lastNudge = 0;
 addEventListener('keydown', e => {
   const tag = (e.target.tagName || '').toLowerCase();
-  if (tag === 'input' && e.target.type !== 'range' && e.target.type !== 'checkbox' || tag === 'select') return;
+  // a focused dropdown keeps its own keys (arrows, letters), but Tab still switches edit <-> show
+  if (tag === 'input' && e.target.type !== 'range' && e.target.type !== 'checkbox' || tag === 'select' && e.key !== 'Tab') return;
   if (recording) return;
   const k = e.key;
   if (k === 'Tab') { e.preventDefault(); toggleMode(); return; }
   if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
   if (k === 'f' || k === 'F') { toggleFull(); return; }
-  if (k === 'h' || k === 'H') { document.body.classList.toggle('nopanel'); return; }
+  if (k === 'h' || k === 'H') { togglePanel(); return; }
   if (k === 'g' || k === 'G') { state.grid = !state.grid; syncUI(); save(); return; }
   if (mode !== 'edit') return;
   const s = state.shapes[state.sel]; if (!s) return;
@@ -1009,9 +1083,21 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 function toggleMode() {
   mode = mode === 'edit' ? 'show' : 'edit';
   keepAwake(mode === 'show');
+  document.activeElement?.blur();   // keys pressed during the show must not change a hidden control
   document.body.classList.toggle('show', mode === 'show');
-  toast(mode === 'show' ? '재생 화면 — Tab 키로 편집으로 돌아가요' : '편집 화면');
+  $('bBack').classList.remove('on');
+  fit();
+  const touch = matchMedia('(pointer: coarse)').matches;
+  toast(mode === 'show' ? (touch ? '재생 화면 — 화면을 누르면 돌아가기 버튼이 나와요' : '재생 화면 — Tab 키로 편집으로 돌아가요') : '편집 화면');
 }
+function togglePanel() { document.body.classList.toggle('nopanel'); fit(); }
+// touch devices have no Tab key: a tap during the show reveals the way back for a few seconds
+let backTimer = 0;
+$('stage').addEventListener('pointerdown', e => {
+  if (mode !== 'show' || recording || e.pointerType === 'mouse') return;
+  $('bBack').classList.add('on');
+  clearTimeout(backTimer); backTimer = setTimeout(() => $('bBack').classList.remove('on'), 4000);
+});
 function toggleFull() {
   if (document.fullscreenElement) document.exitFullscreen();
   else (document.documentElement.requestFullscreen?.() || Promise.reject()).catch(() => toast('이 화면에서는 전체화면이 막혀 있어요. 파일을 내려받아 브라우저로 열어 주세요.'));
@@ -1038,7 +1124,12 @@ function syncUI() {
     d.onclick = () => { state.sel = i; selPt = -1; syncUI(); };
     list.appendChild(d);
   });
-  const s = state.shapes[state.sel];
+  const s = state.shapes[state.sel], flat = state.shapes.some(x => x.flatBg), snow = state.shapes.some(x => x.effect === 'snow');
+  $('treeBox').hidden = !flat;
+  $('dayBox').hidden = !snow; $('daySub').hidden = !state.dayCycle;
+  $('partySub').hidden = !audio.on; $('beatSub').hidden = !state.beatImg;
+  $('bDup').disabled = $('bDel').disabled = !s;
+  $('bUp').disabled = !s || state.sel === state.shapes.length - 1; $('bDown').disabled = !s || state.sel === 0;
   $('shapeBox').hidden = !s;
   if (!s) return;
   if (document.activeElement !== $('sName')) $('sName').value = s.name;
@@ -1049,8 +1140,12 @@ function syncUI() {
   $('sFeather').value = s.feather; $('sFeatherV').textContent = s.feather;
   $('sLine').value = s.line; $('sLineV').textContent = s.line;
   const ef = s.effect;
-  $('rowC1').style.display = ['rainbow','media'].includes(ef) ? 'none' : '';
-  $('rowC2').style.display = ['solid','rainbow','media','outline','snow'].includes(ef) ? 'none' : '';
+  const face = flat && ef === 'xmastree' && !!s.flatTri;   // only a surface for the tree scene: its own look is not drawn
+  $('faceHint').hidden = !face;
+  $('rowSpeed').hidden = face || ef === 'solid' || ef === 'media';
+  $('rowOpacity').hidden = $('rowFeather').hidden = face;
+  $('rowC1').style.display = face || ['rainbow','media'].includes(ef) ? 'none' : '';
+  $('rowC2').style.display = face || ['solid','rainbow','media','outline','snow'].includes(ef) ? 'none' : '';
   $('rowLine').style.display = ef === 'outline' ? '' : 'none';
   $('rowMedia').style.display = ef === 'media' ? '' : 'none';
   $('mediaHint').textContent = ef !== 'media' ? '' :
@@ -1060,7 +1155,7 @@ function syncUI() {
 const sel = () => state.shapes[state.sel];
 function bindShape(id, key, conv = v => v) {
   const el = $(id);
-  el.addEventListener('focus', () => pushUndo());
+  undoOnce(el);
   el.addEventListener('input', () => { const s = sel(); if (!s) return; s[key] = conv(el.value); syncUI(); save(); });
 }
 bindShape('sName', 'name');
@@ -1093,13 +1188,13 @@ $('res').addEventListener('change', e => {
 $('loop').addEventListener('change', e => { state.loop = Math.max(2, Math.min(120, Math.round(+e.target.value || 10))); syncUI(); save(); });
 $('master').addEventListener('input', e => { state.master = +e.target.value; $('masterV').textContent = Math.round(state.master*100); save(); });
 $('grid').addEventListener('change', e => { state.grid = e.target.checked; save(); });
-$('dayCycle').addEventListener('change', e => { state.dayCycle = e.target.checked; save(); if (state.dayCycle && !state.shapes.some(s => s.effect === 'snow')) toast('하늘은 눈 내리기 영역에 그려져요. 트리 테마를 적용하면 자동으로 생겨요.'); });
+$('dayCycle').addEventListener('change', e => { pushUndo(); state.dayCycle = e.target.checked; syncUI(); save(); if (state.dayCycle && !state.shapes.some(s => s.effect === 'snow')) toast('하늘은 눈 내리기 영역에 그려져요. 트리 테마를 적용하면 자동으로 생겨요.'); });
 $('dayMin').addEventListener('change', e => { state.dayMin = Math.max(1, Math.min(240, Math.round(+e.target.value || 20))); syncUI(); save(); });
 $('fastSky').addEventListener('change', e => { fastSky = e.target.checked; });
 const setScene = (k, v) => { state.scene = Object.assign(sceneOpts(), { [k]: v }); syncUI(); save(); };
-$('bgShape').addEventListener('change', e => setScene('bg', e.target.value));
-$('treeStyle').addEventListener('change', e => setScene('style', e.target.value));
-$('party').addEventListener('change', e => { e.target.checked ? startMic() : stopMic(); });
+$('bgShape').addEventListener('change', e => { pushUndo(); setScene('bg', e.target.value); });
+$('treeStyle').addEventListener('change', e => { pushUndo(); setScene('style', e.target.value); });
+$('party').addEventListener('change', e => { if (e.target.checked) startMic(); else { stopMic(); syncUI(); } });
 $('sens').addEventListener('input', e => { state.sens = +e.target.value; $('sensV').textContent = state.sens.toFixed(1); save(); });
 $('partyColor').addEventListener('change', e => { state.partyColor = e.target.checked; save(); });
 $('beatImg').addEventListener('change', e => {
@@ -1111,7 +1206,7 @@ $('beatImg').addEventListener('change', e => {
       const sc = Math.min(1, 600 / Math.max(im.width, im.height)), c = document.createElement('canvas');
       c.width = Math.round(im.width*sc); c.height = Math.round(im.height*sc);
       c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
-      state.beatImg = c.toDataURL('image/png'); setBeatImg(state.beatImg); save(); toast('박자 사진을 넣었어요');
+      state.beatImg = c.toDataURL('image/png'); setBeatImg(state.beatImg); syncUI(); save(); toast('박자 사진을 넣었어요');
     };
     im.src = fr.result;
   };
@@ -1120,7 +1215,8 @@ $('beatImg').addEventListener('change', e => {
 $('beatAlpha').addEventListener('input', e => { state.beatAlpha = +e.target.value; $('beatAlphaV').textContent = Math.round(state.beatAlpha*100); save(); });
 $('beatSize').addEventListener('input', e => { state.beatSize = +e.target.value; $('beatSizeV').textContent = Math.round(state.beatSize*100); save(); });
 $('beatGap').addEventListener('change', e => { state.beatGap = Math.max(0, Math.min(60, Math.round(+e.target.value))); syncUI(); save(); });
-$('beatImgClear').onclick = () => { state.beatImg = null; setBeatImg(null); save(); toast('박자 사진을 뺐어요'); };
+$('beatImgClear').onclick = () => { state.beatImg = null; setBeatImg(null); syncUI(); save(); toast('박자 사진을 뺐어요'); };
+undoOnce($('treeY')); undoOnce($('treeS'));
 $('treeY').addEventListener('input', e => setScene('y', +e.target.value));
 $('treeS').addEventListener('input', e => setScene('s', +e.target.value));
 
@@ -1151,6 +1247,9 @@ $('bUp').onclick = () => move(1);   // drawn later = on top
 $('bDown').onclick = () => move(-1);
 $('bShow').onclick = toggleMode;
 $('bFull').onclick = toggleFull;
+$('bUndo').onclick = undo;
+$('bBack').onclick = toggleMode;
+$('bFold').onclick = $('bOpen').onclick = togglePanel;
 
 $('bSave').onclick = () => {
   const a = document.createElement('a');
@@ -1161,7 +1260,7 @@ $('bSave').onclick = () => {
 $('bLoad').onclick = () => $('fLoad').click();
 $('fLoad').addEventListener('change', e => {
   const f = e.target.files[0]; if (!f) return;
-  f.text().then(t => { pushUndo(); load(JSON.parse(t)); save(); toast('불러왔어요'); }).catch(() => toast('파일을 읽지 못했어요'));
+  f.text().then(t => { const o = JSON.parse(t); pushUndo(); load(o); $('themeMsg').textContent = ''; save(); toast('불러왔어요'); }).catch(() => toast('파일을 읽지 못했어요'));
   e.target.value = '';
 });
 
@@ -1255,10 +1354,11 @@ function flatStar(faces) {
 $('bTheme').onclick = () => {
   const key = $('theme').value, fn = THEMES[key];
   if (!fn) return;
+  $('themeMsg').textContent = '';
+  if (!state.shapes.some(s => !['star','snow','trunk'].includes(s.tag))) return toast('먼저 영역을 만들어 주세요');
   pushUndo();
   state.shapes = state.shapes.filter(s => !['star','snow','trunk'].includes(s.tag));
   state.shapes.forEach(s => { delete s.cut; delete s.flatTri; });
-  if (!state.shapes.length) return toast('먼저 영역을 만들어 주세요');
   state.shapes.forEach((s, i) => Object.assign(s, fn(i)));
   if (key === 'tree') {
     let top = null, x0 = Infinity, x1 = -Infinity, yMax = 0;
@@ -1276,13 +1376,13 @@ $('bTheme').onclick = () => {
       sn.pts = [polys.L[0], polys.L[1], polys.R[1], polys.R[2], polys.L[2], polys.L[3]];
       state.shapes.unshift(sn);
       sn.name = '배경·트리 장면';
-      state.scene = Object.assign({ bg:'circle', style:'lights' }, state.scene || {}, { y:0.06, s:0.8 });
+      state.scene = sceneOpts();
       state.sel = -1; selPt = -1; syncUI(); save();
-      $('themeMsg').textContent = '평면 보정 적용됨 (트리 왼쪽·오른쪽 면)';
-      return toast('테마를 적용했어요 (평면 보정)');
+      $('themeMsg').textContent = '벽 모서리에 맞춰 적용했어요';
+      return toast('테마를 적용했어요');
     }
-    $('themeMsg').textContent = '평면 보정 안 됨 — 영역 점: ' + state.shapes.filter(s => !s.tag).map(s => s.pts.length).join(', ');
-    toast('평면 보정 안 됨: 트리 영역이 모서리에서 만나는 삼각형 2개가 아니에요 (' + state.shapes.filter(s => s.tag !== 'snow').map(s => s.pts.length + '점').join(', ') + ')');
+    $('themeMsg').textContent = '트리를 벽 모서리에 맞추지 못했어요. 삼각형 영역 2개를 가운데 변이 맞닿게 놓고 다시 적용해 주세요.';
+    toast('테마는 적용했지만 모서리 맞춤은 안 됐어요');
     // trunk: the lowest part of the tree becomes a brown trunk instead of green
     let low = top; state.shapes.forEach(s => s.pts.forEach(p => { if (p[1] > low[1]) low = p; }));
     const cut = top[1] + (yMax - top[1]) * 0.82, tx = (top[0] + low[0]) / 2, tw = state.w * 0.06;
@@ -1306,6 +1406,7 @@ const recMime = window.MediaRecorder ? MIMES.find(m => MediaRecorder.isTypeSuppo
 $('recHint').textContent = !recMime ? '이 브라우저는 영상 녹화를 지원하지 않아요. 크롬이나 엣지에서 열어 주세요.'
   : recMime.includes('mp4') ? '실제 시간만큼 걸려요 (반복 길이 × 반복 횟수). 끝나면 MP4 파일이 내려받아져요. USB 반복 재생이나 크롬캐스트로 틀면 돼요.'
   : '이 브라우저는 WebM으로만 저장돼요. 최신 크롬이면 MP4로 저장돼요.';
+$('bRec').disabled = !recMime;
 $('bRec').onclick = () => {
   if (!recMime || recording) return;
   const reps = Math.max(1, Math.min(60, Math.round(+$('reps').value || 1)));
