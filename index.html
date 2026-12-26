@@ -72,7 +72,7 @@
 
 <div id="panel">
   <div id="panelHead">
-    <h1>프로젝션 맵핑 <small style="color:#8d8d99;font-weight:400">v1226-10</small></h1>
+    <h1>프로젝션 맵핑 <small style="color:#8d8d99;font-weight:400">v1226-11</small></h1>
     <div class="btns">
       <button class="primary" id="bShow">재생 화면 (Tab)</button>
       <button id="bFull">전체화면 (F)</button>
@@ -1250,16 +1250,29 @@ function nextBeatImg() {
   beatIdx = (beatIdx + 1) % ok.length; beatImgEl = ok[beatIdx];
 }
 async function startMic() {
+  // Safari: the audio context has to be made and resumed inside the click itself, before any await,
+  // or it stays suspended and the mic reads as silence
+  try { if (!audio.ctx || audio.ctx.state === 'closed') audio.ctx = new (window.AudioContext || window.webkitAudioContext)(); audio.ctx.resume && audio.ctx.resume(); } catch (e) {}
   try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('no getUserMedia');
     audio.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation:false, noiseSuppression:false, autoGainControl:false } });
-    audio.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if (!audio.ctx || audio.ctx.state === 'closed') audio.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    try { await audio.ctx.resume(); } catch (e) {}
     const src = audio.ctx.createMediaStreamSource(audio.stream);
     audio.an = audio.ctx.createAnalyser(); audio.an.fftSize = 1024; audio.an.smoothingTimeConstant = 0.3;
     src.connect(audio.an);
     audio.td = new Float32Array(audio.an.fftSize); audio.fd = new Uint8Array(audio.an.frequencyBinCount);
     audio.on = true; syncUI(); toast('마이크가 켜졌어요. 음악에 맞춰 반응해요');
-  } catch (e) { audio.on = false; syncUI(); toast('마이크를 쓸 수 없어요. 브라우저 설정에서 이 사이트의 마이크를 허용해 주세요.'); }
+  } catch (e) {
+    audio.on = false; syncUI();
+    const denied = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
+    toast(denied ? '마이크가 막혀 있어요. 사파리 설정 > 웹사이트 > 마이크에서 이 사이트를 허용해 주세요.'
+                 : e && e.name === 'NotFoundError' ? '마이크를 찾지 못했어요. 맥 설정 > 사운드 > 입력에서 마이크를 확인해 주세요.'
+                 : '마이크를 켜지 못했어요 (' + (e && (e.name || e.message)) + ')');
+  }
 }
+// if Safari suspended the audio again (tab in the background, sleep), any click or key wakes it up
+['pointerdown', 'keydown', 'touchstart'].forEach(ev => addEventListener(ev, () => { try { if (audio.ctx && audio.ctx.state === 'suspended') audio.ctx.resume(); } catch (e) {} }, true));
 function stopMic() {
   audio.on = false; audio.level = 0; audio.beat = 0;
   try { audio.stream && audio.stream.getTracks().forEach(t => t.stop()); audio.ctx && audio.ctx.close(); } catch (e) {}
@@ -1364,6 +1377,7 @@ function beatStatus() {
   const el = document.getElementById('beatStatus'); if (!el || el.offsetParent === null) return;
   const n = beatImgEls.filter(Boolean).length, gap = state.beatGap ?? 5;
   const left = audio.on ? Math.max(0, Math.ceil((gap*1000 + 1500 - (performance.now() - audio.lastPop)) / 1000)) : null;
+  if (audio.on && audio.ctx && audio.ctx.state !== 'running') { el.textContent = `사진 ${n}장 · 마이크는 켜졌지만 소리 처리가 멈춰 있어요 — 화면을 한 번 클릭하세요`; return; }
   el.textContent = `사진 ${n}장 불러옴 · 마이크 ${audio.on ? '켜짐' : '꺼짐 (소리 듣기 시작을 누르세요)'}` +
     (audio.on ? ` · 소리 ${Math.round(audio.level*100)}${audio.level <= 0.08 ? ' (너무 작아요 — 민감도를 올리세요)' : ''} · 다음 사진까지 약 ${left}초` : '');
 }
