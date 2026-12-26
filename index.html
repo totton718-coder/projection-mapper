@@ -72,7 +72,7 @@
 
 <div id="panel">
   <div id="panelHead">
-    <h1>프로젝션 맵핑 <small style="color:#8d8d99;font-weight:400">v1226-7</small></h1>
+    <h1>프로젝션 맵핑 <small style="color:#8d8d99;font-weight:400">v1226-8</small></h1>
     <div class="btns">
       <button class="primary" id="bShow">재생 화면 (Tab)</button>
       <button id="bFull">전체화면 (F)</button>
@@ -170,28 +170,18 @@
   </div>
   <div class="row"><label>박자 사진</label><input type="file" id="beatImg" accept="image/*" multiple></div>
     <div class="sub" id="beatSub" hidden>
-      <div class="row"><label>사진 나오는 방식</label>
-        <select id="photoMode">
-          <option value="timer">시간마다 (마이크 필요 없음)</option>
-          <option value="beat">박자에 맞춰 (마이크로 음악 듣기)</option>
-          <option value="name">이름 부르면 (음성 인식)</option>
-        </select></div>
-      <div class="btns" id="modeStartRow" hidden><button class="primary" id="modeStart">🎙 듣기 시작</button><span class="hint" id="modeStartHint"></span></div>
-      <!-- timer -->
-      <div class="row" id="rowEvery"><label>몇 초마다</label><input type="number" id="photoEvery" min="5" max="600" step="5"></div>
-      <!-- beat -->
-      <div class="row" id="rowGap"><label>최소 간격(초)</label><input type="number" id="beatGap" min="0" max="60" step="1"></div>
-      <!-- name -->
-      <div id="nameBox">
-        <div class="row" id="rowTol"><label>알아듣는 기준</label><select id="voiceTol"><option value="strict">엄격 (똑같을 때만)</option><option value="normal">보통 (비슷한 발음도)</option><option value="loose">너그럽게 (잘 못 알아들을 때)</option></select></div>
-        <div id="beatKeys"></div>
-        <div class="hint" id="voiceMsg">사진마다 부를 말을 적으세요. 쉼표로 여러 개 적어도 돼요.</div>
-      </div>
-      <!-- look -->
+      <div class="hint">음악 소리에 반응해서 사진이 한 장씩 돌아가며 나와요.</div>
+      <div class="btns" id="modeStartRow" hidden><button class="primary" id="modeStart">🎙 소리 듣기 시작</button><span class="hint" id="modeStartHint">마이크를 켜야 사진이 나와요</span></div>
+      <div class="row" id="rowGap"><label>사진 간격(초)</label><input type="number" id="beatGap" min="1" max="120" step="1"></div>
       <div class="row" id="rowAlpha"><label>사진 투명도</label><input type="range" id="beatAlpha" min="0.1" max="1" step="0.05"><span class="val" id="beatAlphaV"></span></div>
       <div class="row"><label>사진 크기</label><input type="range" id="beatSize" min="0.2" max="1.2" step="0.05"><span class="val" id="beatSizeV"></span></div>
       <div class="btns"><button id="beatImgClear">사진 빼기</button><span class="hint" id="beatCount"></span></div>
-      <input type="checkbox" id="photoTimer" hidden><input type="checkbox" id="voiceOn" hidden>
+      <div hidden>
+        <select id="photoMode"><option value="beat">beat</option><option value="timer">timer</option><option value="name">name</option></select>
+        <div id="rowEvery"><input type="number" id="photoEvery"></div>
+        <div id="nameBox"><div id="rowTol"><select id="voiceTol"><option value="normal">normal</option></select></div><div id="beatKeys"></div><div id="voiceMsg"></div></div>
+        <input type="checkbox" id="photoTimer"><input type="checkbox" id="voiceOn">
+      </div>
     </div>
     <div class="hint">사진은 빛 트리에서는 가운데서 커졌다 사라지고, 창문에서는 창밖에서 고개를 내밀고, 선물 상자에서는 상자가 열릴 때 나와요. 벽난로에는 나오지 않아요. 여러 장을 한 번에 고르면 나올 때마다 번갈아 나와요. 사진은 이 브라우저에만 저장돼요.</div>
 
@@ -257,7 +247,7 @@ const off = document.createElement('canvas');
 const octx = off.getContext('2d');
 const $ = id => document.getElementById(id);
 const STORE = 'projmap.v1';
-const BASE = { w: 1280, h: 720, loop: 10, master: 1, grid: false, dayCycle: false, dayMin: 20, sens: 1, partyColor: true, beatImg: null, beatImgs: [], beatKeys: [], photoMode: 'timer', photoTimer: true, photoEvery: 60, voiceTol: 'normal', beatAlpha: 0.7, beatSize: 0.6, beatGap: 5, popSens: 1, wall: 'corner', saved: {}, scene: { bg: 'circle', y: 0.06, s: 0.8 }, shapes: [], sel: -1 };
+const BASE = { w: 1280, h: 720, loop: 10, master: 1, grid: false, dayCycle: false, dayMin: 20, sens: 1, partyColor: true, beatImg: null, beatImgs: [], beatKeys: [], photoMode: 'beat', photoTimer: false, photoEvery: 60, voiceTol: 'normal', beatAlpha: 0.7, beatSize: 0.6, beatGap: 5, popSens: 1, wall: 'corner', saved: {}, scene: { bg: 'circle', y: 0.06, s: 0.8 }, shapes: [], sel: -1 };
 let fastSky = false, sky = null;
 
 // ---------- state ----------
@@ -1156,7 +1146,7 @@ function setBeatImg(url) { setBeatImgs(url ? [url] : []); }
 // show one particular photo right away (called by name), whatever the beat or the gap
 // timer mode: every N seconds the next photo shows, no microphone needed
 let timerLast = null;
-function photoMode() { return state.photoMode || 'timer'; }
+function photoMode() { return 'beat'; }   // only the sound-reaction mode is kept
 function photoTick(now) {
   if (photoMode() !== 'timer' || !beatImgEl) { timerLast = null; return; }
   const every = Math.max(5, state.photoEvery || 60) * 1000;
@@ -1583,8 +1573,7 @@ function syncUI() {
   $('partySub').hidden = !audio.on; $('beatSub').hidden = !state.beatImg; $('beatCount').textContent = beatList().length > 1 ? `지금 ${beatList().length}장 (번갈아 나와요)` : ''; renderBeatKeys(); $('voiceTol').value = state.voiceTol || 'normal'; $('photoEvery').value = state.photoEvery || 60;
   { const m = photoMode(); $('photoMode').value = m;
     $('rowEvery').hidden = m !== 'timer'; $('rowGap').hidden = m !== 'beat'; $('nameBox').hidden = m !== 'name';
-    const needs = (m === 'beat' && !audio.on) || (m === 'name' && !voice.on);
-    $('modeStartRow').hidden = !needs; $('modeStartHint').textContent = m === 'beat' ? '음악을 듣도록 마이크를 켜요' : '이름을 알아듣도록 음성 인식을 켜요'; }
+    $('modeStartRow').hidden = audio.on; }
   $('bDup').disabled = $('bDel').disabled = !s;
   $('bUp').disabled = !s || state.sel === state.shapes.length - 1; $('bDown').disabled = !s || state.sel === 0;
   $('shapeBox').hidden = !s;
@@ -1683,12 +1672,10 @@ $('beatImg').addEventListener('change', e => {
 });
 $('beatAlpha').addEventListener('input', e => { state.beatAlpha = +e.target.value; $('beatAlphaV').textContent = Math.round(state.beatAlpha*100); save(); });
 $('beatSize').addEventListener('input', e => { state.beatSize = +e.target.value; $('beatSizeV').textContent = Math.round(state.beatSize*100); save(); });
-$('beatGap').addEventListener('change', e => { state.beatGap = Math.max(0, Math.min(60, Math.round(+e.target.value))); syncUI(); save(); });
+$('beatGap').addEventListener('change', e => { state.beatGap = Math.max(1, Math.min(120, Math.round(+e.target.value))); syncUI(); save(); });
 function applyPhotoMode(fromClick) {
-  const m = photoMode();
-  if (m === 'beat') { if (voice.on) stopVoice(); if (!audio.on && fromClick) startMic(); }
-  else if (m === 'name') { if (audio.on) stopMic(); if (!voice.on && fromClick) startVoice(); }
-  else { if (voice.on) stopVoice(); }
+  if (voice.on) stopVoice();
+  if (!audio.on && fromClick) startMic();
   timerLast = null; syncUI();
 }
 $('photoMode').addEventListener('change', e => { state.photoMode = e.target.value; state.photoTimer = state.photoMode === 'timer'; save(); applyPhotoMode(true);
