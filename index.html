@@ -72,7 +72,7 @@
 
 <div id="panel">
   <div id="panelHead">
-    <h1>프로젝션 맵핑 <small style="color:#8d8d99;font-weight:400">v1226-5</small></h1>
+    <h1>프로젝션 맵핑 <small style="color:#8d8d99;font-weight:400">v1226-6</small></h1>
     <div class="btns">
       <button class="primary" id="bShow">재생 화면 (Tab)</button>
       <button id="bFull">전체화면 (F)</button>
@@ -177,6 +177,7 @@
   <div class="row"><label>사진 간격(초)</label><input type="number" id="beatGap" min="0" max="60" step="1"></div>
       <div class="btns"><button id="beatImgClear">사진 빼기</button><span class="hint" id="beatCount"></span></div>
       <div class="row"><label>이름 부르면 등장</label><input type="checkbox" id="voiceOn"></div>
+      <div class="row" id="rowTol"><label>알아듣는 기준</label><select id="voiceTol"><option value="strict">엄격 (똑같을 때만)</option><option value="normal">보통 (비슷한 발음도)</option><option value="loose">너그럽게 (잘 못 알아들을 때)</option></select></div>
       <div id="beatKeys"></div>
       <div class="hint" id="voiceMsg">사진마다 부를 말을 적으세요. 쉼표로 여러 개 적으면 비슷하게 들려도 알아들어요 (예: 이름, 비슷한 발음).</div>
     </div>
@@ -244,7 +245,7 @@ const off = document.createElement('canvas');
 const octx = off.getContext('2d');
 const $ = id => document.getElementById(id);
 const STORE = 'projmap.v1';
-const BASE = { w: 1280, h: 720, loop: 10, master: 1, grid: false, dayCycle: false, dayMin: 20, sens: 1, partyColor: true, beatImg: null, beatImgs: [], beatKeys: [], photoTimer: true, photoEvery: 60, beatAlpha: 0.7, beatSize: 0.6, beatGap: 5, popSens: 1, wall: 'corner', saved: {}, scene: { bg: 'circle', y: 0.06, s: 0.8 }, shapes: [], sel: -1 };
+const BASE = { w: 1280, h: 720, loop: 10, master: 1, grid: false, dayCycle: false, dayMin: 20, sens: 1, partyColor: true, beatImg: null, beatImgs: [], beatKeys: [], photoTimer: true, photoEvery: 60, voiceTol: 'normal', beatAlpha: 0.7, beatSize: 0.6, beatGap: 5, popSens: 1, wall: 'corner', saved: {}, scene: { bg: 'circle', y: 0.06, s: 0.8 }, shapes: [], sel: -1 };
 let fastSky = false, sky = null;
 
 // ---------- state ----------
@@ -1165,21 +1166,45 @@ function showPhoto(i) {
 const voice = { on:false, rec:null, seen:new Map(), last:[] };
 const norm = (t) => (t || '').toLowerCase().replace(/[\s.,!?~'"·…]/g, '');
 function voiceKeys() { return beatList().map((_, i) => (state.beatKeys || [])[i] || '').map(k => k.split(',').map(norm).filter(Boolean)); }
-function hits(text, aliases) { let n = 0; aliases.forEach(a => { let p = 0, c = 0; while ((p = text.indexOf(a, p)) >= 0) { c++; p += a.length; } n = Math.max(n, c); }); return n; }
+// Korean-aware fuzzy match: split syllables into initial/vowel/final and score how alike they sound
+const SIM_I = ['ㄱㄲㅋ','ㄷㄸㅌ','ㅂㅃㅍ','ㅅㅆ','ㅈㅉㅊ','ㅇㅎ'], SIM_V = ['ㅐㅔ','ㅒㅖ','ㅗㅓ','ㅛㅕ','ㅜㅡ','ㅚㅙㅞㅟ','ㅘㅝ','ㅣㅢ'];
+const INI = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ', VOW = 'ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ';
+const FIN = ['', 'ㄱ','ㄲ','ㄳ','ㄴ','ㄵ','ㄶ','ㄷ','ㄹ','ㄺ','ㄻ','ㄼ','ㄽ','ㄾ','ㄿ','ㅀ','ㅁ','ㅂ','ㅄ','ㅅ','ㅆ','ㅇ','ㅈ','ㅊ','ㅋ','ㅌ','ㅍ','ㅎ'];
+function jamo(ch) { const c = ch.charCodeAt(0) - 0xAC00; if (c < 0 || c > 11171) return null; return [INI[Math.floor(c/588)], VOW[Math.floor((c%588)/28)], FIN[c%28]]; }
+function partCost(a, b, groups) { if (a === b) return 0; return groups.some(g => g.includes(a) && g.includes(b)) ? 0.3 : 1; }
+function sylCost(x, y) {
+  const A = jamo(x), B = jamo(y); if (!A || !B) return x === y ? 0 : 1;
+  return partCost(A[0], B[0], SIM_I) + partCost(A[1], B[1], SIM_V) + 0.7*(A[2] === B[2] ? 0 : (A[2] && B[2] ? 0.6 : 1));
+}
+function fuzzyHits(text, alias) {
+  const tol = { strict: 0.01, normal: 0.45, loose: 0.75 }[state.voiceTol || 'normal'];
+  const t = [...text], a = [...alias], n = a.length; let c = 0;
+  if (!n || t.length < n) return 0;
+  for (let i = 0; i + n <= t.length; ) {
+    let cost = 0; for (let j = 0; j < n; j++) cost += sylCost(t[i+j], a[j]);
+    if (cost / n <= tol) { c++; i += n; } else i++;
+  }
+  return c;
+}
+function hits(text, aliases) { return Math.max(0, ...aliases.map(a => fuzzyHits(text, a))); }
+function hitsExact(text, aliases) { let n = 0; aliases.forEach(a => { let p = 0, c = 0; while ((p = text.indexOf(a, p)) >= 0) { c++; p += a.length; } n = Math.max(n, c); }); return n; }
 function startVoice() {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) { $('voiceOn').checked = false; return toast('이 브라우저는 음성 인식을 지원하지 않아요. 최신 사파리나 크롬에서 열어 주세요.'); }
-  const rec = new SR(); rec.lang = 'ko-KR'; rec.continuous = true; rec.interimResults = true;
+  const rec = new SR(); rec.lang = 'ko-KR'; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 5;
   rec.onresult = (e) => {
     const keys = voiceKeys(), now = performance.now();
     for (let r = e.resultIndex; r < e.results.length; r++) {
-      const raw = e.results[r][0].transcript, text = norm(raw);
-      $('voiceMsg').textContent = '들은 말: ' + raw;
+      const res = e.results[r], alts = [];
+      for (let q = 0; q < (res.length || 1); q++) if (res[q]) alts.push(res[q].transcript);
+      const raw = alts[0] || '';
+      let shown = '들은 말: ' + raw;
       keys.forEach((aliases, i) => {
         if (!aliases.length) return;
-        const n = hits(text, aliases), k = r + ':' + i, before = voice.seen.get(k) || 0;
-        if (n > before) { voice.seen.set(k, n); if (now - (voice.last[i] || 0) > 1200) { voice.last[i] = now; showPhoto(i); } }
+        const n = Math.max(0, ...alts.map(t => hits(norm(t), aliases))), k = r + ':' + i, before = voice.seen.get(k) || 0;
+        if (n > before) { voice.seen.set(k, n); if (now - (voice.last[i] || 0) > 1200) { voice.last[i] = now; showPhoto(i); shown += `  → 사진 ${i+1}`; } }
       });
+      $('voiceMsg').textContent = shown;
     }
   };
   const say = (t) => { $('voiceMsg').textContent = t; };
@@ -1541,7 +1566,7 @@ function syncUI() {
   $('rowPop').hidden = !scene || th !== 'gift'; $('popSens').value = state.popSens || 1; $('popSensV').textContent = (state.popSens || 1).toFixed(1);
   $('treeBox').hidden = !scene || th !== 'tree';
   $('dayBox').hidden = scene ? th !== 'tree' : !snow; $('daySub').hidden = !state.dayCycle;
-  $('partySub').hidden = !audio.on; $('beatSub').hidden = !state.beatImg; $('beatCount').textContent = beatList().length > 1 ? `지금 ${beatList().length}장 (번갈아 나와요)` : ''; renderBeatKeys(); $('voiceOn').checked = voice.on; $('photoTimer').checked = !!state.photoTimer; $('photoEvery').value = state.photoEvery || 60; $('rowEvery').hidden = !state.photoTimer;
+  $('partySub').hidden = !audio.on; $('beatSub').hidden = !state.beatImg; $('beatCount').textContent = beatList().length > 1 ? `지금 ${beatList().length}장 (번갈아 나와요)` : ''; renderBeatKeys(); $('voiceOn').checked = voice.on; $('voiceTol').value = state.voiceTol || 'normal'; $('photoTimer').checked = !!state.photoTimer; $('photoEvery').value = state.photoEvery || 60; $('rowEvery').hidden = !state.photoTimer;
   $('bDup').disabled = $('bDel').disabled = !s;
   $('bUp').disabled = !s || state.sel === state.shapes.length - 1; $('bDown').disabled = !s || state.sel === 0;
   $('shapeBox').hidden = !s;
@@ -1643,6 +1668,7 @@ $('beatSize').addEventListener('input', e => { state.beatSize = +e.target.value;
 $('beatGap').addEventListener('change', e => { state.beatGap = Math.max(0, Math.min(60, Math.round(+e.target.value))); syncUI(); save(); });
 $('photoTimer').addEventListener('change', e => { state.photoTimer = e.target.checked; timerLast = null; syncUI(); save(); toast(state.photoTimer ? `${state.photoEvery || 60}초마다 사진이 돌아가며 나와요` : '시간마다 자동 등장을 껐어요'); });
 $('photoEvery').addEventListener('change', e => { state.photoEvery = Math.max(5, Math.min(600, Math.round(+e.target.value || 60))); timerLast = null; syncUI(); save(); });
+$('voiceTol').addEventListener('change', e => { state.voiceTol = e.target.value; save(); });
 $('voiceOn').addEventListener('change', e => { e.target.checked ? startVoice() : stopVoice(); });
 $('beatImgClear').onclick = () => { state.beatImg = null; state.beatImgs = []; setBeatImgs([]); syncUI(); save(); toast('박자 사진을 뺐어요'); };
 undoOnce($('treeY')); undoOnce($('treeS'));
