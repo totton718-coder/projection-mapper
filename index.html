@@ -72,7 +72,7 @@
 
 <div id="panel">
   <div id="panelHead">
-    <h1>프로젝션 맵핑 <small style="color:#8d8d99;font-weight:400">v1226-3</small></h1>
+    <h1>프로젝션 맵핑 <small style="color:#8d8d99;font-weight:400">v1226-4</small></h1>
     <div class="btns">
       <button class="primary" id="bShow">재생 화면 (Tab)</button>
       <button id="bFull">전체화면 (F)</button>
@@ -1222,6 +1222,9 @@ function updateAudio(now) {
     const gap = (state.beatGap ?? 5) * 1000;          // the photo shows at most once per gap; other beats are light rings
     if (beatImgEl && now - audio.lastPop >= gap) { nextBeatImg(); audio.pops.push(now); audio.lastPop = now; }
   } else audio.beat *= 0.88;
+  // the laptop mic often misses the bass: if music is playing and the gap has passed, show the photo anyway
+  { const gap = (state.beatGap ?? 5) * 1000;
+    if (beatImgEl && audio.level > 0.08 && now - audio.lastPop >= gap + 1500) { nextBeatImg(); audio.pops.push(now); audio.lastPop = now; audio.beat = Math.max(audio.beat, 0.6); } }
   hearBursts(now, rms, sens);
   audio.bassAvg = audio.bassAvg * 0.94 + bass * 0.06;
   audio.ripples = audio.ripples.filter(t => now - t < 1400);
