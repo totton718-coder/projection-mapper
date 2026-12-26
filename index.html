@@ -72,7 +72,7 @@
 
 <div id="panel">
   <div id="panelHead">
-    <h1>프로젝션 맵핑 <small style="color:#8d8d99;font-weight:400">v1226-9</small></h1>
+    <h1>프로젝션 맵핑 <small style="color:#8d8d99;font-weight:400">v1226-10</small></h1>
     <div class="btns">
       <button class="primary" id="bShow">재생 화면 (Tab)</button>
       <button id="bFull">전체화면 (F)</button>
@@ -172,6 +172,8 @@
     <div class="sub" id="beatSub" hidden>
       <div class="hint">음악 소리에 반응해서 사진이 한 장씩 돌아가며 나와요.</div>
       <div class="btns" id="modeStartRow" hidden><button class="primary" id="modeStart">🎙 소리 듣기 시작</button><span class="hint" id="modeStartHint">마이크를 켜야 사진이 나와요</span></div>
+      <div class="hint" id="beatStatus" style="color:#ffd36b"></div>
+      <div class="btns"><button id="bPhotoTest">사진 지금 띄워 보기</button></div>
       <div class="row" id="rowGap"><label>사진 간격(초)</label><input type="number" id="beatGap" min="1" max="120" step="1"></div>
       <div class="row" id="rowAlpha"><label>사진 투명도</label><input type="range" id="beatAlpha" min="0.1" max="1" step="0.05"><span class="val" id="beatAlphaV"></span></div>
       <div class="row"><label>사진 크기</label><input type="range" id="beatSize" min="0.2" max="1.2" step="0.05"><span class="val" id="beatSizeV"></span></div>
@@ -728,7 +730,7 @@ function drawLightScene(g, s, phase, o, R, cyB) {
     const base = (state.beatSize || 0.6)*R*2*sc, ar = beatImgEl.width / beatImgEl.height;
     const w = ar >= 1 ? base : base*ar, h = ar >= 1 ? base/ar : base;
     g.globalAlpha = (state.beatAlpha || 0.7)*fade;
-    g.drawImage(beatImgEl, cx - w/2, cyB - h/2, w, h);
+    g.drawImage(beatImgEl, cx - w/2, cyB - h/2, w, h); photoDrawn = true;
     g.globalAlpha = 1;
   });
   g.globalCompositeOperation = 'lighter';
@@ -815,7 +817,7 @@ const ease = x => { x = Math.max(0, Math.min(1, x)); return x*x*(3 - 2*x); };
 const glow = (g, col, x, y, rx, ry = rx) => g.drawImage(glowSprite(col), x - rx, y - ry, rx*2, ry*2);
 function photo(g, cx, cy, size) {
   const ar = beatImgEl.width/beatImgEl.height, w = ar >= 1 ? size : size*ar, h = ar >= 1 ? size/ar : size;
-  g.drawImage(beatImgEl, cx - w/2, cy - h/2, w, h);
+  g.drawImage(beatImgEl, cx - w/2, cy - h/2, w, h); photoDrawn = true;
 }
 
 const WIN = {"panes":[[267.6,103.1,359,245.6],[653.3,103.1,360.3,245.6],[267.6,374,359,244.2],[653.3,374,360.3,244.2]],"lamps":[[465,494,9],[482,526,11],[450,532,11],[406,533,10],[546,537,7],[479,565,15],[457,565,7],[445,572,11],[412,572,7],[408,574,7],[889,485,7],[660,516,7],[677,518,7],[694,522,8],[876,532,11],[902,532,13],[710,532,12],[662,540,13],[699,543,15],[745,544,10],[768,545,7],[801,545,7]],"sleigh":0.292910447761194};
@@ -838,6 +840,7 @@ function nightPhoto() {                // the photo without its empty margins, i
   return guestPic = o;
 }
 function drawGuest(g, x0, y0, w, h) {
+  photoDrawn = true;   // the window theme shows the photo its own way
   const last = audio.pops[audio.pops.length - 1];
   if (last !== undefined && (!guest || last > guest.t) && fresh(last) && !(guest && clock - guest.t < GUEST_MS)) guest = { t: last, way: WAYS[guestN++ % 4] };
   const a = guest ? clock - guest.t : -1; if (a < 0 || a >= GUEST_MS) return;
@@ -1334,13 +1337,35 @@ function draw(now, base) {
   photoTick(now);
   ctx.setTransform(1,0,0,1,0,0);
   ctx.globalAlpha = 1; ctx.fillStyle = '#000'; ctx.fillRect(0,0,cv.width,cv.height);
+  photoDrawn = false;
   state.shapes.forEach(s => drawShape(s, phase));
+  if (!photoDrawn) drawPhotoFallback(now);
   if (!recording && (mode === 'edit' || state.grid)) drawOverlay();
+  if (now - statusAt > 400) { statusAt = now; beatStatus(); }
   if (recording) {
     const pct = Math.min(100, el / recording.dur * 100);
     $('rec').textContent = `● 녹화 중 ${pct.toFixed(0)}% — 이 탭을 그대로 두세요`;
     if (el >= recording.dur) recording.stop();
   }
+}
+let photoDrawn = false, statusAt = 0;
+function drawPhotoFallback(now) {
+  if (!beatImgEl) return;
+  audio.pops.forEach(t0 => {
+    const a = (now - t0) / 1400; if (a < 0 || a >= 1) return;
+    const e = 1 - (1 - a)*(1 - a), sc = 0.35 + 0.85*e, fade = a < 0.15 ? a/0.15 : (1 - a)/0.85;
+    const base = Math.min(state.w, state.h) * 0.75 * ((state.beatSize || 0.6)/0.6) * sc, ar = beatImgEl.width / beatImgEl.height;
+    const w = ar >= 1 ? base : base*ar, h = ar >= 1 ? base/ar : base;
+    ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.globalAlpha = (state.beatAlpha || 0.7) * fade;
+    ctx.drawImage(beatImgEl, state.w/2 - w/2, state.h/2 - h/2, w, h); ctx.restore();
+  });
+}
+function beatStatus() {
+  const el = document.getElementById('beatStatus'); if (!el || el.offsetParent === null) return;
+  const n = beatImgEls.filter(Boolean).length, gap = state.beatGap ?? 5;
+  const left = audio.on ? Math.max(0, Math.ceil((gap*1000 + 1500 - (performance.now() - audio.lastPop)) / 1000)) : null;
+  el.textContent = `사진 ${n}장 불러옴 · 마이크 ${audio.on ? '켜짐' : '꺼짐 (소리 듣기 시작을 누르세요)'}` +
+    (audio.on ? ` · 소리 ${Math.round(audio.level*100)}${audio.level <= 0.08 ? ' (너무 작아요 — 민감도를 올리세요)' : ''} · 다음 사진까지 약 ${left}초` : '');
 }
 function drawOverlay() {
   const k = state.w / cv.getBoundingClientRect().width; // canvas px per screen px
@@ -1691,6 +1716,7 @@ function applyPhotoMode(fromClick) {
 $('photoMode').addEventListener('change', e => { state.photoMode = e.target.value; state.photoTimer = state.photoMode === 'timer'; save(); applyPhotoMode(true);
   toast({ timer: `${state.photoEvery || 60}초마다 사진이 돌아가며 나와요`, beat: '음악 박자에 맞춰 사진이 나와요', name: '이름을 부르면 그 사진이 나와요' }[state.photoMode]); });
 $('modeStart').onclick = () => applyPhotoMode(true);
+$('bPhotoTest').onclick = () => { if (!beatImgEl) return toast('사진이 아직 없어요. 박자 사진에서 골라 주세요.'); const now = performance.now(); nextBeatImg(); audio.pops = audio.pops.filter(t => now - t < 1400).concat(now); audio.lastPop = now; toast('사진을 띄웠어요 — 벽을 보세요'); };
 $('photoTimer').addEventListener('change', e => { state.photoTimer = e.target.checked; timerLast = null; syncUI(); save(); toast(state.photoTimer ? `${state.photoEvery || 60}초마다 사진이 돌아가며 나와요` : '시간마다 자동 등장을 껐어요'); });
 $('photoEvery').addEventListener('change', e => { state.photoEvery = Math.max(5, Math.min(600, Math.round(+e.target.value || 60))); timerLast = null; syncUI(); save(); });
 $('voiceTol').addEventListener('change', e => { state.voiceTol = e.target.value; save(); });
